@@ -10,6 +10,11 @@ const REF = process.env.AITHER_REF || "main";
 const ROOT = path.resolve(import.meta.dirname, "..");
 
 const DOCS = [
+  ["quickstart", "examples/quickstart/README.md", "Runnable quickstarts"],
+  ["java-sdk", "sdks/aither-java/README.md", "Java SDK"],
+  ["js-sdk", "sdks/aither-js/README.md", "JavaScript / TypeScript SDK"],
+  ["spring-boot", "sdks/aither-java/spring-boot-starter/README.md", "Spring Boot starter"],
+  ["spring-ai", "sdks/aither-java/spring-ai/README.md", "Spring AI integration"],
   ["providers", "docs/providers.md", "Providers and resilience"],
   ["sdk-contract", "docs/sdk-contract.md", "SDK contract"],
   ["testing", "docs/testing.md", "Testing, fake provider and replay"],
@@ -21,6 +26,7 @@ const DOCS = [
   ["native-transport", "docs/native-transport.md", "Native transport"],
   ["performance", "docs/performance.md", "Performance"],
   ["fuzzing", "docs/fuzzing.md", "Fuzzing"],
+  ["packages", "docs/packages-r2.md", "Package distribution (R2)"],
   ["building", "docs/BUILDING.md", "Building from source"],
 ];
 

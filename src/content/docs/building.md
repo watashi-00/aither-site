@@ -50,7 +50,7 @@ runs the full local suite:
 ```
 
 For a manual Windows native or JavaScript SDK build, use the complete
-[JavaScript SDK build-from-source instructions](https://github.com/watashi-00/Aither/blob/main/sdks/aither-js/README.md#build-from-source),
+[JavaScript SDK build-from-source instructions](/docs/js-sdk#build-from-source),
 which include the required vcpkg, OpenSSL, Lua, and CMake configuration.
 
 Linux (Bash):
@@ -120,4 +120,4 @@ for live-provider examples.
 
 The JavaScript SDK, JavaScript quickstart, and React quickstart UI use separate
 validation commands. See [Contributing](https://github.com/watashi-00/Aither/blob/main/CONTRIBUTING.md#development-setup)
-and the [JavaScript SDK guide](https://github.com/watashi-00/Aither/blob/main/sdks/aither-js/README.md#build-from-source).
+and the [JavaScript SDK guide](/docs/js-sdk#build-from-source).

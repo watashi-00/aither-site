@@ -83,11 +83,12 @@ footer.site a { color: var(--muted); }
 
 .install {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 16px;
-  max-width: 860px;
+  max-width: 1080px;
 }
-@media (max-width: 720px) { .install { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .install { grid-template-columns: 1fr; } }
+.install-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
 .install .card, .card {
   background: var(--surface);
   border: 1px solid var(--border);

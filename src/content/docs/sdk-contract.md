@@ -14,7 +14,7 @@ from 1.0; it does not promise backward compatibility for 0.x.
 | Lua Runtime | `require("aither").new(config)` creates the shared Runtime. Its documented API covers lifecycle, chat and streaming, embeddings, retrieval and indexing, persistence status, extensions, and opt-in Aitherons. |
 | Native C Shim | `native/include/aither/shim.h` defines a generic host boundary, not a second typed SDK. It currently reports `AITHER_SHIM_ABI_VERSION` 1. |
 | Java SDK | `io.aither.sdk.*` provides typed embedded-Runtime APIs, including session persistence, document deletion, and lifecycle inspection. `io.aither.sdk.internal.*` is implementation detail. The optional `aither-service-client` artifact provides `AitherClient`, service health/readiness checks, and persistence status. |
-| JavaScript/TypeScript SDK | `sdks/aither-js` provides a typed embedded-Runtime API and async-iterable chat streams. Its capability inventory is in the [JavaScript SDK guide](https://github.com/watashi-00/Aither/blob/main/sdks/aither-js/README.md). |
+| JavaScript/TypeScript SDK | `sdks/aither-js` provides a typed embedded-Runtime API and async-iterable chat streams. Its capability inventory is in the [JavaScript SDK guide](/docs/js-sdk). |
 | Standalone HTTP service | A narrower `/v1` API for health, stateless text chat, embeddings, indexing, deletion, retrieval, metrics, and persistence status. Chat is available when the host configures a worker-transport-capable provider. |
 | Lua extensions | Extension manifests declare an `aither_api` compatibility range; the current extension contract uses API major version 1. |
 
@@ -81,7 +81,7 @@ reports the drop count on the next drain.
   providers independently. Provider-specific options are passed through to
   their providers; a `SessionStore` and `VectorStore` are independent
   capabilities. Java requires a stable `sessionId` when its `SessionStore` is
-  configured. Java's upcoming 0.3.1 builder adds `maxInstructionsPerCall` for
+  configured. Java's upcoming 0.5.0 builder adds `maxInstructionsPerCall` for
   configuring the per-call Lua instruction budget. Option keys beginning with
   `_aither_` are reserved for Runtime internals and rejected by the typed Java
   option APIs.
@@ -146,7 +146,7 @@ reports the drop count on the next drain.
   invoke named operations or capability operations. The extension contract
   passes one argument table to each operation.
 
-See the [Java SDK guide](https://github.com/watashi-00/Aither/blob/main/sdks/aither-java/README.md),
+See the [Java SDK guide](/docs/java-sdk),
 [retrieval guide](/docs/retrieval), [persistence guide](/docs/persistence), and
 [concurrency guide](/docs/concurrency) for implementation-specific details.
 

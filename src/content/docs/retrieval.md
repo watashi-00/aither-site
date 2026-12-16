@@ -181,6 +181,6 @@ local matches = runtime:retrieve("How does retrieval work?", { limit = 3 })
 The Java API uses immutable `Document` and
 `VectorSearchResult` values. `indexDocuments(documents)` returns
 the number accepted by the store; `retrieve(query, limit)` returns results in
-the adapter's ranking order. See the [Java SDK guide](https://github.com/watashi-00/Aither/blob/main/sdks/aither-java/README.md)
+the adapter's ranking order. See the [Java SDK guide](/docs/java-sdk)
 for the typed retrieval API and the [persistence examples](https://github.com/watashi-00/Aither/blob/main/examples/runtime/persistence/)
 for runnable PostgreSQL and Qdrant adapter checks.
