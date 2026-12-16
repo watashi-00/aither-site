@@ -26,9 +26,20 @@ jobs:
       - run: npm run build
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # Deploy step is added once the Cloudflare Pages project exists.
       - uses: actions/upload-artifact@v7
         with:
           name: site-dist
           path: dist
           retention-days: 7
+
+  # Production deploys run through the Cloudflare Pages Git integration
+  # on push. The daily schedule only pings the Pages deploy hook so
+  # changelog, contributors, and docs refresh without a commit.
+  daily-rebuild:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Trigger Pages rebuild
+        env:
+          HOOK: ${{ secrets.PAGES_DEPLOY_HOOK }}
+        run: curl -fsS -X POST "$HOOK" -o /dev/null
