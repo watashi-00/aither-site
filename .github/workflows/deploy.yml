@@ -5,10 +5,6 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  schedule:
-    # Daily rebuild: contributors, releases, and docs stay current
-    # without any runtime calls to GitHub from the deployed site.
-    - cron: "17 6 * * *"
 
 permissions:
   contents: read
@@ -33,13 +29,5 @@ jobs:
           retention-days: 7
 
   # Production deploys run through the Cloudflare Pages Git integration
-  # on push. The daily schedule only pings the Pages deploy hook so
-  # changelog, contributors, and docs refresh without a commit.
-  daily-rebuild:
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Trigger Pages rebuild
-        env:
-          HOOK: ${{ secrets.PAGES_DEPLOY_HOOK }}
-        run: curl -fsS -X POST "$HOOK" -o /dev/null
+  # on push. Release rebuilds are triggered from the main Aither repo
+  # workflow on release publish, which pings the Pages deploy hook.
