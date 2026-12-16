@@ -1,0 +1,129 @@
+---
+import Base from "../layouts/Base.astro";
+import data from "../data/github.json";
+
+const latest = data.releases[0];
+const topContributors = data.contributors.slice(0, 6);
+const milestone = data.milestones[0];
+
+const jsExample = `import { createRuntime } from "@aither-runtime/sdk-js";
+
+const runtime = await createRuntime({
+  chat: { provider: "ollama", model: "llama3.2:latest" }
+});
+try {
+  await runtime.start();
+  const response = await runtime.chat([
+    { role: "user", content: "What is Aither?" }
+  ]);
+  console.log(response.message.content);
+} finally {
+  await runtime.close();
+}`;
+
+const javaExample = `AitherRuntime runtime = AitherRuntime.builder()
+    .chatProvider("ollama", "llama3.2:latest")
+    .build()
+    .start();
+try {
+    ChatResponse response = runtime.chat(List.of(
+        ChatMessage.user("What is Aither?")));
+    System.out.println(response.message().content());
+} finally {
+    runtime.close();
+}`;
+---
+
+<Base title="Aither Runtime, embeddable AI agent runtime for Java and TypeScript" description="Aither Runtime, embeddable AI agent runtime for Java and TypeScript. Provider agnostic, no Python required.">
+  <div class="wrap">
+    <section class="hero">
+      <h1>Run AI inside your application, <span class="accent">in the language you already use.</span></h1>
+      <p class="lede">
+        Aither embeds chat, streaming, embeddings, and retrieval in host
+        applications through one shared Runtime. Typed Java and
+        TypeScript SDKs, a Lua core, and a native layer, connecting to
+        local or cloud model providers.
+      </p>
+      <div class="install">
+        <div class="card">
+          <div class="label">JavaScript / TypeScript</div>
+          <code>npm install @aither-runtime/sdk-js</code>
+        </div>
+        <div class="card">
+          <div class="label">Java, Maven</div>
+          <code>io.github.watashi-00:aither-sdk</code>
+        </div>
+      </div>
+      <div class="cta-row">
+        <a class="button primary" href="/docs/providers">Read the docs</a>
+        <a class="button" href="https://github.com/watashi-00/Aither">GitHub</a>
+        {latest && <a class="button" href={latest.url}>Latest release {latest.tag}</a>}
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>What Aither is not</h2>
+      <p class="sub">Stated plainly, so you can rule it out fast if it is not your shape of problem.</p>
+      <div class="not-list">
+        <div class="card"><strong>Not a model server</strong><span>It ships no weights and runs no inference. It connects your application to providers, local or cloud.</span></div>
+        <div class="card"><strong>Not a Python sidecar</strong><span>The runtime embeds in your process. Native dependencies for Windows and Linux x86_64 are bundled with the SDKs.</span></div>
+        <div class="card"><strong>Not a prompt string library</strong><span>Agent lifecycle, tool calls, streaming, retrieval, persistence, and provider resilience are runtime concerns, shared across languages.</span></div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>Quickstart</h2>
+      <p class="sub">The same runtime and configuration shape from both SDKs. A local Ollama model is enough to try it.</p>
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="js">JavaScript</button>
+        <button role="tab" aria-selected="false" data-tab="java">Java</button>
+      </div>
+      <pre class="code" data-panel="js"><code>{jsExample}</code></pre>
+      <pre class="code" data-panel="java" hidden><code>{javaExample}</code></pre>
+    </section>
+
+    <section class="block">
+      <h2>Built for production behavior</h2>
+      <p class="sub">The parts that usually get rewritten per project, implemented once in the shared runtime.</p>
+      <div class="grid">
+        <div class="card"><h3>Provider resilience</h3><p>Retry with jitter, circuit breaker, rate limiting, and ordered fallback chains, configured once and honored by every SDK. <a href="/docs/providers">Providers guide</a></p></div>
+        <div class="card"><h3>Testable agents</h3><p>A fake provider, record and replay, and eval scenarios let agent behavior be tested offline and deterministically. <a href="/docs/testing">Testing guide</a></p></div>
+        <div class="card"><h3>Hardened parsers</h3><p>The hand-written HTTP parser, JSON codec, and native shim value tree are fuzzed in CI with committed seed corpora. <a href="/docs/fuzzing">Fuzzing</a></p></div>
+        <div class="card"><h3>Streaming and tools</h3><p>Token streaming and tool loops with the same semantics in Java and JavaScript, including cancellation that reaches the transport.</p></div>
+        <div class="card"><h3>Retrieval and persistence</h3><p>Embeddings, vector stores, and SQL-backed persistence behind runtime contracts instead of per-app glue. <a href="/docs/retrieval">Retrieval</a></p></div>
+        <div class="card"><h3>Small native footprint</h3><p>Stripped, release-built native libraries. The Java bridge links no OpenSSL; TLS lives only in the transport module.</p></div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>Project status</h2>
+      <p class="sub">
+        Aither is in the 0.x stage: the surface is usable and tested, and
+        breaking changes are still possible between minor versions.
+        {milestone && <> Current milestone: <a href={milestone.url}>{milestone.title}</a> ({milestone.closedIssues} closed, {milestone.openIssues} open).</>}
+      </p>
+      <div class="people">
+        {topContributors.map((person) => (
+          <a class="person" href={person.url}>
+            <img src={person.avatar} alt="" width="44" height="44" />
+            <span>{person.login}<br /><span class="meta">{person.contributions} contributions</span></span>
+          </a>
+        ))}
+      </div>
+      <p class="sub" style="margin-top:20px"><a href="/contributors">All contributors</a> · <a href="/changelog">Changelog</a></p>
+    </section>
+  </div>
+
+  <script>
+    const tabs = document.querySelectorAll("[data-tab]");
+    const panels = document.querySelectorAll("[data-panel]");
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        tabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+        panels.forEach((panel) => {
+          panel.hidden = panel.dataset.panel !== tab.dataset.tab;
+        });
+      });
+    });
+  </script>
+</Base>

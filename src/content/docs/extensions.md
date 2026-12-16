@@ -1,0 +1,575 @@
+---
+title: "Lua extensions"
+source: "docs/extensions.md"
+---
+
+Aither Extensions are trusted Lua packages that can be loaded into a Runtime.
+The package is a directory on the host filesystem. After an Aither
+release includes the generic extension loader, adding an extension does not
+require recompiling the C Shim or SDK.
+
+## Package layout and manifest
+
+```text
+my-application/
+└── extensions/
+    ├── com-acme-greeting/
+    │   ├── manifest.lua
+    │   └── init.lua
+    └── com-acme-search/
+        ├── manifest.lua
+        └── init.lua
+```
+
+Each extension is a separate directory with its own `manifest.lua`. The
+manifest identifies the extension and names its Lua entrypoint:
+
+```lua
+return {
+    -- Unique identifier for this extension in the Runtime.
+    name = "com.acme.greeting",
+    version = "1.0.0",
+    aither_api = ">=1, <2",
+    -- Module name relative to the extension package.
+    entrypoint = "init"
+}
+```
+
+Manifests declare a compatible Aither API-major range:
+
+```lua
+return {
+    name = "com.acme.greeting",
+    version = "1.0.0",
+    aither_api = ">=1, <2",
+    entrypoint = "init",
+    requires = { "com.acme.base >= 1.0.0" },
+    provides = {
+        tool = { "com.acme.search" }
+    }
+}
+```
+
+The Aither API range uses an inclusive integer lower bound and an exclusive
+integer upper bound (`>=N, <M`); it must include API major version 1.
+Dependencies use an extension name with an optional version constraint such as
+`com.acme.base >= 1.0.0`. Supported operators are `>`, `>=`, `<`, `<=`, and
+`=`/`==`; versions may contain one to three numeric components. Dependencies
+must be selected for loading and are started before their dependents. Missing,
+incompatible, cyclic, or failed dependencies mark only the affected extension
+as failed.
+
+`provides` declares optional extension capabilities. Aither exposes the
+capability names, owning extension, and available operations through
+`runtime:extension_capabilities()`. Call an operation with
+`runtime:invoke_extension_capability(kind, name, operation, arguments)`.
+Conflicting claims for the same capability fail the claimants rather than
+silently selecting one. These declarations do not
+replace or extract built-in Runtime providers: core providers, including
+Ollama, remain part of the Aither core.
+
+The entrypoint returns an initializer and named operations:
+
+```lua
+return {
+    initialize = function(runtime, config)
+        local prefix = config.prefix or ""
+        return {
+            -- Each operation receives an arguments table.
+            greet = function(arguments)
+                return {
+                    message = prefix .. arguments.name
+                }
+            end
+        }
+    end,
+}
+```
+
+The initializer receives the Runtime and extension configuration. It must
+return a table whose values are functions. Each operation receives one table
+of arguments, making the same contract usable from Lua, C, and Java hosts.
+An optional `start(instance, runtime)` hook runs after initialization; an
+optional `shutdown(instance, runtime)` hook runs in reverse start order.
+
+## Accessing the Runtime and Lua utilities
+
+The `runtime` passed to `initialize(runtime, config)` is the same Runtime
+managed by the host, not a separate or reduced instance. An extension can keep
+that reference in its operation closures and call public Runtime methods while
+the Runtime is running, such as `status`, `chat`, `embed`, and the Aitheron
+lifecycle methods. Operations do not need a Runtime argument on every call.
+The [echo extension](https://github.com/watashi-00/Aither/blob/main/examples/runtime/extensions/echo/init.lua) demonstrates this
+by reading the Runtime status from an operation.
+
+The loader also adds the extension directory to Lua's `package.path` and
+preserves the host's existing search paths. This lets extensions use
+`require` for their own files and Lua modules available in the Aither Runtime.
+The Java SDK and the C host configure the bundled Runtime paths automatically.
+Although internal Aither Lua modules may be importable, only APIs documented
+for extensions should be treated as stable; internal module paths may change.
+
+## Providers and tools
+
+Providers can be selected by name. The built-in Ollama, OpenAI, and Anthropic
+chat providers are registered as `ollama`, `openai`, and `anthropic`:
+
+```lua
+local runtime = Aither.new({
+    debug = false,
+    timeout = 30,
+    chat_provider = "ollama",
+    chat = {
+        model = "llama3.2",
+        base_url = "http://127.0.0.1:11434"
+    }
+})
+```
+
+Extensions that register providers, tools, or hooks must be loaded before
+`runtime:start()`:
+
+```lua
+return {
+    initialize = function(runtime)
+        runtime:register_provider("acme.chat", {
+            new = function(options)
+                return require("acme.chat").new(options)
+            end
+        })
+        return {}
+    end
+}
+```
+
+Chat providers default to the `chat` capability. Embedding, vector-store, and
+session-store providers must pass their capability as the third argument:
+
+```lua
+runtime:register_provider("acme.embedding", {
+    new = function(options)
+        return require("acme.embedding").new(options)
+    end
+}, "embedding")
+```
+
+The supported provider capabilities are `chat`, `embedding`, `vector_store`,
+and `session_store`. A host can configure a provider by name before loading its
+extension; the Runtime resolves that name during startup after extensions have
+had the opportunity to register it.
+
+The host loads the extension while the Runtime is `CREATED`, then starts it:
+
+```lua
+local runtime = Aither.new(config)
+runtime:load_extension("/path/to/extension/manifest.lua")
+runtime:start()
+```
+
+The extension's `initialize` and optional `start` callbacks run during loading.
+When loading before `runtime:start()`, those callbacks should limit themselves
+to registration and setup that does not require a running Runtime.
+
+## Runtime access from extensions
+
+An extension receives the live Runtime object in its lifecycle callbacks. It
+is not a reduced Runtime facade: extension code can call documented public
+Runtime methods when the Runtime is in a state that permits the operation.
+For example, an extension operation can call `runtime:chat`,
+`runtime:embed`, `runtime:index_documents`, or `runtime:retrieve`. Calls that
+require a running Runtime cannot be made during initialization, which occurs
+before the host starts it.
+
+The extension access paths are:
+
+| Runtime capability | Extension access |
+| --- | --- |
+| Chat, embeddings, indexing, retrieval, Aitherons, and persistence | Call the corresponding documented Runtime methods on the Runtime object. |
+| Provider registration | Call `runtime:register_provider` during initialization, before `runtime:start()`. |
+| Tool registration | Call `runtime:register_tool` before start; the host must also allow the tool through `tools.allow`. |
+| Provider and tool hooks | Call `runtime:use_hook` before start. Hooks run only at their documented hook points; they are not general event listeners. |
+| Extension operations and declared capabilities | The host invokes them with `runtime:invoke_extension` or `runtime:invoke_extension_capability`. |
+| Chat and tool events | Consume events from a specific Lua chat stream or inspect `runtime:tool_events()`. Events are not broadcast to all extensions. |
+
+Extensions are trusted code in the Runtime's Lua state and are not sandboxed.
+Manifest `provides` declarations describe extension operations; they do not
+grant or restrict access to Runtime methods. Tool permissions are different:
+the host must explicitly allow a registered tool. Only documented public
+Runtime methods are a supported extension contract; internal module paths can
+change. The standalone HTTP service does not expose extension invocation or
+internal tool events.
+
+The same initialization point can register hooks:
+
+```lua
+return {
+    initialize = function(runtime)
+        runtime:use_hook("before_provider", function(messages)
+            -- Return replacement messages when needed.
+        end)
+        return {}
+    end
+}
+```
+
+Tools are registered on the Runtime and denied unless the host allows their
+name in `tools.allow`:
+
+```lua
+runtime:register_tool({
+    name = "get_time",
+    description = "Get the current time",
+    input_schema = { type = "object" },
+    handler = function(arguments)
+        return os.date("!%Y-%m-%dT%H:%M:%SZ")
+    end,
+    timeout = 1000
+})
+```
+
+The provider and tool registries, along with hook registration, freeze when
+`runtime:start()` completes. Registration afterward returns `registry_frozen`.
+Registry names must match
+`^[a-z][a-z0-9_.%-]{0,63}$`.
+
+Extensions that do not register providers, tools, or hooks may also be loaded
+after the Runtime starts.
+
+Registry errors use short codes:
+
+| Code | Meaning |
+| --- | --- |
+| `registry_duplicate` | A name is already registered. |
+| `registry_invalid_name` | The name has an invalid format. |
+| `registry_invalid_entry` | A provider or tool entry is invalid. |
+| `registry_unknown` | The requested name is not registered; the message lists available names. |
+| `registry_frozen` | Registration was attempted after the Runtime started. |
+
+## Tool calls
+
+When a chat provider requests a tool call, the Runtime executes registered and
+allowed tools, sends the tool result back to the provider, and repeats until
+the provider returns a normal response. Tool calls are limited by
+`max_tool_steps` (default 8) and `max_tool_result_bytes` (default 65536).
+Providers return normalized calls on `response.message.tool_calls`, with each
+entry containing `id`, `name`, and an `arguments` object. Provider adapters map
+that representation to their native request format.
+
+The host must allow a tool explicitly:
+
+```lua
+local runtime = Aither.new({
+    debug = false,
+    timeout = 30,
+    tools = { allow = { "get_time" } }
+})
+```
+
+Tool handlers run synchronously under the configured Lua instruction limit.
+The tool `timeout` is in milliseconds (default 30000). A handler receives
+`(arguments, context)`, where `context.timeout` is the effective remaining
+timeout in seconds and `context.deadline_ms` is its monotonic deadline. A
+handler that blocks in I/O blocks the owning thread and cannot be preempted
+while blocked. Tool results are truncated to `max_tool_result_bytes`.
+
+Lua tool handlers are trusted code running on the Runtime owner thread. The
+instruction and time limits guard against runaway Lua code; they are not a
+sandbox or a security boundary.
+
+Tool arguments and results are not added to debug logs or events. The Runtime
+exposes `tool_call_started` and `tool_call_finished` through
+`runtime:tool_events()`, chat streams, and scheduled Aitheron stream events.
+These events include only the tool-call ID, name, success flag, and duration.
+The standalone service keeps its documented `delta`/`completed` SSE format and
+does not forward internal tool events.
+
+An Aitheron turn is committed only after the final provider response. Its
+history includes the assistant tool-call messages, tool results, and final
+assistant response. Session stores may accept these intermediate messages as
+the optional fifth `tool_messages` argument to `append_turn`; the built-in
+memory, PostgreSQL, and outbox stores preserve them.
+
+## Hooks
+
+Register hooks before `runtime:start()`. They run synchronously in registration
+order under `limits.max_instructions_per_call`. Each hook receives a deep copy
+of its input, so mutating it does not change the Runtime's messages or history.
+
+```lua
+runtime:use_hook("before_provider", function(messages)
+    local copy = {}
+    for index, message in ipairs(messages) do
+        copy[index] = message
+    end
+    copy[#copy + 1] = { role = "system", content = "Use concise answers." }
+    return copy
+end)
+
+runtime:use_hook("after_provider", function(response)
+    -- Observe a copy of the provider response.
+end)
+```
+
+`before_provider` may return replacement messages. `before_tool` receives a
+copy of the tool arguments and a second context argument containing the tool
+name; it may return replacement arguments. Both `before_*` points can return
+`{ abort = "reason" }` to fail the execution. A failure or instruction-limit
+exhaustion in a `before_*` hook fails closed with `hook_failed` or
+`hook_aborted`. `after_provider` and `after_tool` are observers; their errors do
+not change the result and are available through `runtime:hook_errors()`.
+Each observer failure also emits a Runtime event with `type = "hook"`, the hook
+point as `operation`, and `error_code = "hook_failed"`.
+`hook_errors()` retains the most recent 128 errors. `after_tool` receives the
+tool name, arguments, result, and short error code.
+
+Hooks are trusted extension code, not a sandbox. `before_provider` can inspect
+the full message history, including tool results; `after_provider` can inspect
+the provider response. Tool hooks can inspect the arguments and results for
+their calls. Hook error records contain only the hook point, registration
+index, and a generic error code, not the thrown message or chat data.
+
+## Structured output
+
+The host can request validated JSON output per chat call:
+
+```lua
+local response = runtime:chat(messages, {
+    response_format = {
+        type = "json_schema",
+        schema = {
+            type = "object",
+            properties = {
+                answer = { type = "string" },
+                confidence = { type = "number", minimum = 0, maximum = 1 }
+            },
+            required = { "answer", "confidence" },
+            additionalProperties = false
+        }
+    }
+})
+print(response.parsed.answer)
+```
+
+The provider must declare `supports_structured_output = true`; otherwise the
+call fails before contacting it. The Ollama adapter sends the schema using its `format` field; OpenAI uses the
+Responses API `text.format` field; Anthropic uses `output_config.format` on
+models that support structured outputs. The supported schema subset includes
+`type`, `properties`,
+`required`, `items`, `enum`, numeric `minimum`/`maximum`, and boolean
+`additionalProperties`.
+
+Non-streaming calls retry invalid JSON or schema results once by default, using
+a corrective user message. Set `max_repairs` to change this count; exhausted
+repairs fail with `invalid_structured_output`. Streaming calls do not repair;
+their completed event contains `response.parsed`, and `max_repairs` must be
+zero. The schema is a host-side chat option and is not accepted by the
+standalone service API.
+
+## Loading one extension
+
+`load_extension` takes the path to the extension's `manifest.lua` file, not
+just its containing directory. Load it before starting the Runtime when it
+registers providers, tools, or hooks. An extension that only adds operations
+can also be loaded after the Runtime starts:
+
+```lua
+runtime:start()
+runtime:load_extension(
+    "/path/to/my-application/extensions/com-acme-greeting/manifest.lua",
+    { prefix = "Hello, " }
+)
+
+local result = runtime:invoke_extension(
+    "com.acme.greeting",
+    "greet",
+    { name = "Ada" }
+)
+```
+
+The manifest and its entrypoint must be readable by the host process. Aither
+adds the manifest's directory to Lua's package search path so the extension can
+`require` its own Lua files. Use unique package names for extension-internal
+dependencies. Use `load_extensions` for any manifest with `requires`; the
+single-extension operation intentionally rejects dependency-bearing manifests
+because it cannot resolve or order their dependency graph.
+
+## Loading multiple extensions
+
+`load_extensions` requires an options table. Declare one or more local sources
+using paths relative to the host process's current working directory:
+
+```lua
+local loaded = runtime:load_extensions({
+    sources = {
+        { type = "local", path = "extensions" }
+    }
+})
+```
+
+Every child directory containing a `manifest.lua` is loaded in path-sorted
+order unless dependencies require another order. The method returns metadata
+for successful and failed extensions, including `name`, `version`, `source`,
+`state`, and (on failure) `error`. States are `STARTED`, `FAILED`, and
+`STOPPED`; a failure in one extension does not prevent independent extensions
+from loading. Directories without a manifest are ignored. Discovery is not
+recursive. A missing source path is an error.
+
+The options table can declare multiple local sources, filter by enabled
+extension names, and pass configuration by extension name:
+
+```lua
+local loaded = runtime:load_extensions({
+    sources = {
+        { type = "local", path = "extensions" }
+    },
+    enabled = { "com.acme.greeting" },
+    config = {
+        ["com.acme.greeting"] = { prefix = "Hello, " }
+    }
+})
+```
+
+An omitted `enabled` list loads all discovered local extensions. An explicitly
+empty list loads none; manifests are still evaluated during discovery.
+Extensions without an entry in `config` receive an empty table. When both local
+and LuaRocks sources provide the same extension name, local wins by default;
+`source_precedence` changes that ordering.
+
+## LuaRocks trees
+
+LuaRocks is a distribution and installation tool, not a runtime dependency.
+Install rocks into a tree, then pass that tree to Aither. The embedded Runtime
+loads Lua modules directly; the host does not need a system Lua or LuaRocks
+installation.
+
+```lua
+local loaded = runtime:load_extensions({
+    sources = {
+        {
+            type = "luarocks",
+            tree = ".luarocks",
+            namespace = "aither.extensions"
+        }
+    },
+    enabled = { "com.acme.search" }
+})
+```
+
+The source scans
+`<tree>/share/lua/<Lua version>/aither/extensions/<module>/manifest.lua`,
+adds the tree's Lua and C module paths, and resolves entrypoints by their full
+module name. LuaRocks sources require an explicit `enabled` list unless
+`load_all = true` is set. Only load trusted code: extensions execute in the
+Runtime's Lua state and are not sandboxed.
+
+For a generated rockspec, install it into a local tree with
+`luarocks --lua-version 5.5 --tree .luarocks make aither-sample-search-1.0.0-1.rockspec`,
+then point the Runtime's LuaRocks source at `.luarocks`. LuaRocks is needed for
+this build/install step, not to run the host.
+
+## Scaffolding an extension
+
+From the extension project directory, create the initial files with:
+
+```text
+lua aither --extension ./ --name sample-search
+```
+
+The command creates `manifest.lua`, `init.lua`, a LuaRocks rockspec, and
+`test_extension.lua`. It refuses to overwrite any existing file. Update the
+rockspec's source URL and project metadata before publishing.
+
+## Using the binary SDK
+
+The binary SDK embeds the Lua interpreter and Aither Runtime; extension source
+files remain separate and are loaded at runtime. The Java SDK provides typed,
+fluent options for extension discovery and calls:
+
+```java
+import java.nio.file.Path;
+import java.util.List;
+import io.aither.sdk.runtime.ExtensionArguments;
+import io.aither.sdk.runtime.ExtensionLoadOptions;
+
+List<?> loaded = runtime.loadExtensions(
+    ExtensionLoadOptions.builder()
+        .localDirectory(Path.of("extensions"))
+        .enabled("com.acme.greeting")
+        .configure("com.acme.greeting", "prefix", "Hello, ")
+        .build()
+);
+
+Object result = runtime.invokeExtension(
+    "com.acme.greeting",
+    "greet",
+    ExtensionArguments.builder().put("name", "Ada").build()
+);
+```
+
+For an installed LuaRocks tree, replace `localDirectory(...)` with
+`luaRocksTree(Path.of(".luarocks"))` and explicitly enable the extension with
+`enable(...)`. The generic `invoke` method remains available for custom Runtime
+operations.
+
+Source paths are relative to the host process's current working directory. To
+load one extension with custom configuration, call `load_extension` with its
+manifest path instead of also listing it in `load_extensions`.
+No Aither repository checkout or per-extension native build is needed.
+Applications that store extension files inside a JAR or another archive must
+extract them to a real directory first; automatic archive extraction is not
+part of this version.
+
+The loader evaluates each `manifest.lua` chunk in an environment with no global
+libraries, then validates the returned table. This restricts what the manifest
+can access, but it still executes Lua code: it is not static parsing, a
+sandbox, or protection against a manifest that consumes excessive CPU or
+memory. Treat manifests and extension code as trusted. An extension name can
+only be loaded once per Runtime. On `Runtime.stop()`, Aither calls each loaded
+extension's optional `shutdown(instance, runtime)` hook in reverse load order
+and reports shutdown failures.
+
+## Runtime resource limits
+
+The native Shim enforces finite Lua-state memory and instruction limits. Set
+them through the host configuration:
+
+```lua
+limits = {
+    max_memory_bytes = 67108864,
+    max_instructions_per_call = 10000000
+}
+```
+
+Both values must be positive safe integers; zero does not disable a limit.
+Defaults are 64 MiB for the Lua state and 10,000,000 Lua instructions per
+entry. The instruction hook checks every 1,000 instructions. A
+`coroutine.resume` starts a fresh instruction budget, while memory is accounted
+for across the lifetime of the Lua state. Exceeding either limit fails the
+current Shim call with `limit_exceeded: memory` or
+`limit_exceeded: instructions`; the Shim can be used again afterward.
+
+These quotas apply when the Runtime is created through the native Shim. They
+do not sandbox Lua code, limit native C allocations, or interrupt time spent
+inside blocking C functions or I/O. The Shim disables `debug.sethook` so Lua
+code cannot remove the instruction limit. Direct Lua Runtime use without the
+native Shim validates these settings but does not enforce them.
+
+## Scope and trust
+
+The extension API supports Lua packages, local and LuaRocks sources, dependency
+ordering, lifecycle hooks, capability metadata, and named operations. It does
+not include native extension modules, unloading, or hot reload. Capability
+metadata does not change or replace built-in chat, embedding, or storage
+providers.
+
+Storage adapters can still be packaged as trusted Lua modules alongside an
+extension and selected explicitly through host provider configuration. See
+the [persistence guide](/docs/persistence); the generic loader does not discover
+or register those adapters automatically.
+
+Extensions execute as trusted Lua code in the Runtime's Lua state, with access to
+the libraries available to that process. Capability declarations are descriptive
+and do not sandbox or restrict extensions. Only load extensions whose code you
+trust. For calls from C or Java, arguments and results should use the Shim's
+supported value types: null, booleans, finite numbers, UTF-8 strings, dense
+arrays, and string-keyed objects.

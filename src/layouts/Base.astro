@@ -1,0 +1,77 @@
+---
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+const {
+  title,
+  description = "Aither brings AI capabilities directly into your applications through a language-agnostic runtime, native SDKs and extensible model providers.",
+} = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const ogImage = new URL("/og-image.png", Astro.site);
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Aither Runtime",
+  applicationCategory: "DeveloperApplication",
+  description:
+    "A language-agnostic embeddable AI agent runtime for integrating AI capabilities into Java and TypeScript applications.",
+  operatingSystem: "Windows, Linux",
+  programmingLanguage: ["Java", "TypeScript", "Lua", "C"],
+  url: Astro.site?.toString(),
+  codeRepository: "https://github.com/watashi-00/Aither",
+  license: "https://github.com/watashi-00/Aither/blob/main/LICENSE",
+};
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Aither Runtime" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    <title>{title}</title>
+  </head>
+  <body>
+    <header class="site">
+      <div class="wrap">
+        <a class="logo" href="/"><span class="mark"></span>Aither</a>
+        <nav class="main">
+          <a href="/docs/providers">Docs</a>
+          <a href="/changelog">Changelog</a>
+          <a href="/contributors">Contributors</a>
+          <a href="https://github.com/watashi-00/Aither">GitHub</a>
+        </nav>
+      </div>
+    </header>
+    <main>
+      <slot />
+    </main>
+    <footer class="site">
+      <div class="wrap">
+        <span>Aither Runtime is open source.</span>
+        <a href="https://github.com/watashi-00/Aither">Repository</a>
+        <a href="https://www.npmjs.com/package/@aither-runtime/sdk-js">npm</a>
+        <a href="https://central.sonatype.com/artifact/io.github.watashi-00/aither-sdk">Maven Central</a>
+        <a href="https://github.com/watashi-00/Aither/blob/main/SECURITY.md">Security</a>
+      </div>
+    </footer>
+  </body>
+</html>

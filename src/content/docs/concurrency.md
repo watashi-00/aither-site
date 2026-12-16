@@ -1,0 +1,429 @@
+---
+title: "Concurrency"
+source: "docs/concurrency.md"
+---
+
+## Goal
+
+Aither should manage many resident Aitherons in one Runtime and allow independent
+Aitheron executions to make progress concurrently without creating one operating
+system thread, Lua state, model instance, or idle socket per Aitheron.
+
+The scale target is **10,000-20,000 resident logical Aitherons**. The number of
+simultaneous provider requests is a separate capacity, measured and controlled
+at runtime. Aither must not claim that a provider can generate responses for
+20,000 requests at once: model throughput, connection limits, quotas, and
+provider rate limits determine that ceiling.
+
+## Terms
+
+- **Chat**: stateless text generation; the host supplies conversation history
+  for each request.
+- **Embedding**: a separate provider operation that converts input text to a
+  vector.
+- **Aitheron**: opt-in, long-lived logical configuration and optional conversation
+  state; it is not a loaded model instance.
+- **Provider model**: an external resource whose loading and residency are
+  controlled by the provider, not by Aither's Aitheron limit.
+- **Execution**: one unit of work performed for an Aitheron. An Aitheron may have at
+  most one active chat turn initially, preserving turn ordering.
+- **In-flight execution**: an execution waiting on provider or host I/O.
+- **Runnable execution**: an execution that can make progress without waiting
+  for external I/O.
+- **Queued execution**: accepted work waiting for an active-execution slot.
+- **Resident Aitheron capacity** and **in-flight execution capacity** are separate
+  limits and must have separate configuration and metrics.
+
+The Lua option `aitherons_enabled = true` enables Aitheron management;
+`max_resident_aitherons` limits the number of logical Aitherons held by Aither.
+`concurrency.max_in_flight` limits concurrent executions. Neither setting
+reports how many model weights a provider currently has loaded.
+
+## Current implementation
+
+The synchronous APIs remain available:
+
+- Java routes native calls through one owner executor per `AitherRuntime`;
+  synchronous entry points wait for their operation to complete.
+- Opening an HTTP stream connects and reads response headers before returning.
+- Reading a stream blocks in the native socket transport.
+- Lua Aitheron chat calls the provider synchronously and stores conversation
+  history in memory.
+- Each Aitheron can have one active chat stream, but this does not provide
+  concurrent provider I/O within one Runtime.
+
+The Lua Runtime also has an active worker-pool path for chat streams from
+Ollama, OpenAI, and Anthropic. It uses a fixed native worker pool and resumes
+Lua coroutines only when the owner thread calls `poll_executions()`. Workers
+perform network I/O only; they never access Lua state or Aitheron history.
+Synchronous Java APIs and pull-based streams remain blocking. The Java SDK
+exposes this worker path only through `Aitheron.chatAsync(...)` and
+`chatWithOptionsAsync(...)`, which return `CompletableFuture` values.
+
+The standalone service also uses its bounded native worker pool for stateless
+chat requests. It advances the Runtime's pull-based chat stream on the Lua
+owner thread, uses the worker transport for provider I/O, and closes the stream
+when the HTTP response is cancelled or the client disconnects. The worker pool
+supports both TCP and TLS requests; HTTPS use depends on the native TLS backend
+being available.
+
+## Recommended execution model
+
+Use one owner thread per Lua state and cooperative scheduling for many
+independent executions:
+
+1. The host submits work to a Runtime.
+2. The Runtime validates it, creates an execution record, and queues it if no
+   active-execution slot is available.
+3. Lua runs the execution until it needs provider or host I/O.
+4. The transport reports readiness or completion without blocking the Lua
+   owner thread.
+5. The scheduler resumes the execution on the Lua owner thread.
+6. Completion, failure, cancellation, or deadline expiry releases its
+   execution slot and advances queued work.
+
+Only the owner thread may access a Lua state. Native I/O workers, if needed by
+a selected transport backend, must report completions to the owner thread and
+must never call Lua directly. Aitheron state, history, and extension callbacks
+remain serialized on that owner thread.
+
+Do not create a thread per Aitheron. Coroutines represent suspended logical work;
+they are not operating system threads. The number of active network operations
+is bounded independently of the number of coroutines and Aitherons.
+
+### Transport modes
+
+Both transport modes should drive the same execution state machine:
+
+- **Active mode**: Aither owns a non-blocking transport driver and advances it
+  through Runtime polling.
+- **Passive mode**: Aither exposes transport requests to the host and accepts
+  their completion events back into the Runtime.
+
+The provider adapter and HTTP protocol should not need separate concurrency
+semantics for these modes. A blocking transport may remain as a compatibility
+adapter, but it must not be used by the high-concurrency path because it stalls
+the owner thread.
+
+The first active backend is a portable fixed-size native worker pool. It is
+bounded by `worker_count` and `max_in_flight`; each worker handles one complete
+provider stream at a time, so `worker_count` is the maximum number of concurrent
+provider streams. A larger `max_in_flight` is accepted and allows requests to
+wait in the native pool; it does not multiplex I/O or increase worker
+parallelism. The pool does not create one thread per Aitheron. Its event ring is
+bounded by `max_pending_events`. When the ring is full, a worker stops reading
+its socket and waits until the Runtime drains events.
+This worker-pool path supports TCP and TLS provider requests when the native
+TLS backend is available. It does not allow workers to access Lua state
+directly; Java async submissions still enter through the Runtime owner-thread
+boundary.
+
+### Execution lifecycle and overload
+
+The scheduler prototype should use explicit states:
+
+```text
+QUEUED -> RUNNABLE -> WAITING_IO -> RUNNABLE -> SUCCEEDED
+                                  \-> FAILED
+       \-> CANCELLED
+       \-> TIMED_OUT
+```
+
+An accepted execution receives an opaque identifier and an end-to-end
+monotonic deadline. The deadline includes time spent waiting in the Runtime
+queue; work whose deadline expires before admission must not start a provider
+request. Provider operations retain their individual operation timeout.
+
+Initial scheduling rules:
+
+- Permit at most one accepted or running chat execution per Aitheron so turns do
+  not race or reorder. A second submission for that Aitheron returns an explicit
+  `AGENT_BUSY` result.
+- Enforce independent in-flight and queued limits per Runtime and per
+  provider/model.
+- Reject submissions explicitly when the queue is full; do not silently drop
+  or hold unbounded work.
+- Use fair scheduling across provider/model queues so one saturated provider
+  does not indefinitely block other providers.
+- Cancellation, failure, and timeout are terminal outcomes. Aitheron history is
+  committed only after successful completion, matching current stream
+  behavior.
+- Bound pending stream events per execution. If a consumer is not reading,
+  pause transport reads or fail explicitly when the buffer limit is reached;
+  never silently discard response deltas.
+- Runtime shutdown cancels queued and in-flight work, closes transport
+  resources, and delivers a terminal result for each accepted execution.
+
+These are prototype semantics and should be covered by deterministic scheduler
+tests before they become public API guarantees.
+
+### API compatibility
+
+Keep the existing pull-based blocking Java and Lua APIs as convenience
+facades. They may wait for an execution event on the caller's thread, but must
+not hold a Runtime-wide monitor while waiting for provider I/O.
+
+Add a non-blocking submission/poll or completion-based API for hosts that need
+to drive many executions concurrently. Define thread-safety explicitly:
+
+The Java SDK currently exposes completion-based Aitheron chat through
+`chatAsync(...)` and `chatWithOptionsAsync(...)`; synchronous chat and
+pull-based `ChatStream` reads remain blocking.
+
+- A Runtime has one Lua owner thread.
+- Host threads may submit or cancel work through a thread-safe boundary.
+- Lua callbacks and state changes run only on the owner thread.
+- No callback executes while holding a global lock across network I/O.
+
+The first passive control-plane API is implemented experimentally in the Lua
+Runtime. It is owner-thread-only and is not yet a stable Java SDK API:
+
+```lua
+local execution_id, error_code = runtime:submit_execution(
+    request,
+    provider_key,
+    deadline_ms,
+    aitheron_id
+)
+local events = runtime:poll_executions()
+runtime:complete_execution(execution_id, response, error)
+runtime:cancel_execution(execution_id)
+runtime:acknowledge_execution_cancel(execution_id)
+```
+
+Enable it with a `concurrency` Runtime option containing `max_in_flight` and
+`max_queued`, plus optional `max_pending_events` and `provider_limits`.
+Deadlines are absolute values from the native monotonic clock, in milliseconds.
+This API only owns scheduling; it does not yet turn the existing synchronous
+HTTP provider into concurrent I/O. `Runtime:stop()` supports a bounded
+drain/cancel contract:
+
+- **drain** (default): stops accepting new submissions, lets in-flight
+  executions run to completion, cancels queued executions, and stops once the
+  scheduler is idle or the timeout expires.
+- **cancel**: cancels every queued and in-flight execution immediately, then
+  stops.
+
+In both modes every accepted execution receives exactly one terminal result
+(`SUCCEEDED`, `FAILED`, `TIMED_OUT`, or `CANCELLED`). Cleanup is idempotent:
+stopping an already-stopped Runtime is a no-op. If a cleanup step fails, the
+remaining steps still run, the Runtime becomes `STOPPED`, and `stop()` then
+raises the collected errors. Options: `mode`
+(`"drain"` or `"cancel"`, default `"drain"`) and `timeout` in seconds; when the
+deadline expires the Runtime stops anyway, cancelling any remaining in-flight
+work.
+
+The Runtime also exposes an active stream API for providers that explicitly
+support the worker transport. The built-in Ollama, OpenAI, and Anthropic chat
+adapters enable it over HTTP or HTTPS:
+
+```lua
+local execution_id, error_code = runtime:submit_aitheron_chat_stream(
+    aitheron_id,
+    { role = "user", content = "hello" }
+)
+local events = runtime:poll_executions()
+-- events.stream_events contains { id, aitheron_id, event } deltas/completions
+runtime:cancel_execution(execution_id)
+```
+
+For active worker-pool streams, the total deadline starts when the Runtime
+accepts the submission. Time spent in the scheduler queue, setting up the
+provider request, and waiting in the native worker-pool queue all consume that
+same deadline. An expired or cancelled request still waiting in the native
+queue is removed without opening a provider connection.
+
+Call `runtime:concurrency_diagnostics()` on the Runtime owner thread to inspect
+a snapshot of the native pool:
+
+```lua
+local stats = runtime:concurrency_diagnostics()
+print(stats.workers_busy, stats.pool_queued)
+print(stats.queue_wait_ms.average, stats.queue_wait_ms.maximum)
+```
+
+`workers_busy` is the number of workers currently handling requests;
+`pool_queued` is the number of accepted requests waiting for a worker.
+`queue_wait_ms.average` and `queue_wait_ms.maximum` summarize elapsed queue
+time for requests that have started, in milliseconds. `queue_wait_ms.samples`
+is the number of requests included in those cumulative pool-lifetime metrics.
+Queued requests that expire or are cancelled before starting are not included
+in the queue-wait samples. Before the first active stream, the diagnostics
+report zero values.
+
+Configure `concurrency.worker_count` to choose the number of native workers; it
+defaults to `min(4, max_in_flight)` and must not exceed 64 or
+`max_in_flight`. `max_in_flight` is also the maximum number of tasks submitted
+to the native pool; `max_queued` remains the scheduler's additional waiting
+capacity. The sum of those two limits and `max_pending_events` are each capped
+at 65,536. The pool is created on the first active stream and released by
+`Runtime:stop()`. Active Aitheron chat streams use the scheduler provider key
+`"chat"` for `provider_limits`. The active transport enforces a 16 MiB maximum
+request size and the provider's `max_response_bytes` limit (16 MiB by default).
+
+The Lua API must only be called on the Runtime's owner thread. The Java SDK
+provides a completion-based wrapper for Aitheron chat; it submits and polls
+work through the owner-thread boundary rather than exposing Lua state to
+arbitrary threads.
+
+The first prototype should exercise a single owner thread and an asynchronous
+command/completion queue. Calls from other host threads may enqueue commands
+and signal cancellation, but all Lua state transitions remain on the owner
+thread. Do not hold a Runtime-wide lock while waiting for I/O or for a
+completion.
+
+The Lua scheduler prototype uses this shape:
+
+```lua
+local execution_id, error_code = scheduler:submit(
+    request,
+    provider_key,
+    deadline_ms,
+    aitheron_id
+)
+local events = scheduler:poll()
+-- events.requests are ready for an active driver or passive host
+-- events.cancellations must be acknowledged after transport interruption
+scheduler:complete(execution_id, response, error)
+```
+
+`submit` rejects work with `AGENT_BUSY`, `QUEUE_FULL`, `EVENT_BUFFER_FULL`, or
+`TIMED_OUT`; successful submissions return an execution identifier.
+`poll()` returns ready requests, cancellation requests, and terminal completion
+events. This is an internal prototype, not yet a stable Runtime or SDK API.
+
+## Capacity controls
+
+Use explicit, independently enforced limits:
+
+- Maximum resident Aitherons per Runtime.
+- Maximum in-flight executions per Runtime.
+- Maximum in-flight requests per provider/model.
+- Maximum queued executions and a documented overload policy.
+- Maximum active streams and response bytes per stream.
+- Maximum history messages or bytes per Aitheron, with an explicit truncation or
+  rejection policy.
+- Total Runtime memory budget where the host allocator can enforce it.
+- Per-execution deadlines and cancellation.
+
+When capacity is exhausted, reject or queue work according to the configured
+policy; never create unbounded threads, sockets, queues, histories, or response
+buffers. Provider-specific concurrency and rate limits must be honored.
+
+## Measurement plan
+
+Resident state is measured with the current resident-capacity runner. Repeat
+the resident-Aitheron matrix with:
+
+```powershell
+python .\benchmarks\aither\resident_capacity_orchestrator.py `
+  --scales 1000 10000 20000 `
+  --profiles empty instructions history_one_turn --paths lua
+```
+
+Each scale runs in its own process. Output is written to
+`benchmarks/results/resident/<run-id>/` (`results.json`, `results.csv`,
+`report.md`, `environment.json`). Record:
+
+- Resident memory and Lua heap after creating 1,000, 10,000, and 20,000 idle
+  Aitherons.
+- Memory per Aitheron with empty history and with representative instructions and
+  history.
+- Maximum sustainable in-flight executions at increasing concurrency levels.
+- Throughput, queue wait, p50/p95/p99 latency, CPU, open sockets, and event-loop
+  lag.
+- Cancellation and deadline latency under load.
+- Memory and latency after repeated create/destroy and completion cycles.
+
+The scheduler prototype's burst-and-queue benchmark (`scheduler_scale.lua`,
+active limits of 1 to 20,000 with twice as many queued requests and a
+deterministic 8-18 ms virtual service delay) was removed with the old
+unified runner and has no current replacement; the scheduler figures below
+are historical. They measured scheduler bookkeeping and the fake driver's
+state, not real socket, TLS, kernel, provider, or process-RSS costs, and
+must not be described as 20,000 concurrent provider calls.
+
+The largest successful scales in a report are a machine-specific measurement,
+not portable defaults or a universal support guarantee. No CI timing
+threshold is set until a stable cross-run baseline exists.
+
+### Initial resident-Aitheron baseline
+
+The latest local Windows run with Lua 5.5.1 produced the following Lua-heap
+measurements. The reproducible matrix and full scenario values are in
+[performance.md](/docs/performance):
+
+| Scenario | Aitherons | Retained Lua heap | Approx. bytes per Aitheron |
+|---|---:|---:|---:|
+| Empty history and no instructions | 1,000 | 254.5 KiB | 261 B |
+| Empty history and no instructions | 10,000 | 2,599.6 KiB | 266 B |
+| Empty history and no instructions | 20,000 | 5,242.2 KiB | 268 B |
+| Unique instructions with 256 repeated characters | 20,000 | 11,247.0 KiB | 576 B |
+| One short chat turn per Aitheron | 20,000 | 10,429.0 KiB | 534 B |
+
+This is a baseline for Lua-managed state only, not a Runtime capacity guarantee:
+it excludes native allocations and process RSS, and does not include active
+network requests. The instruction scenario includes a unique Aitheron identifier
+in addition to the repeated characters. The history scenario is one short turn,
+not a representative long conversation. The current runner records process
+memory by benchmark phase, but does not attribute native memory per
+Aitheron. Re-run on both CI platforms and include representative long histories
+and end-to-end provider load before setting capacity defaults.
+
+### Initial in-flight-only scheduler baseline
+
+The scheduler prototype was previously measured on Windows with Lua 5.5.1 and a
+deterministic fake transport without a queued burst. At 20,000 in-flight
+executions it retained 5,708 KiB of Lua heap, approximately 292 bytes per
+execution, and completed the submit and completion loops in 0.039 and 0.020 CPU
+seconds respectively. After completions were polled and references collected,
+the measured heap delta was 0.06 KiB. That historical profile is not directly
+comparable to the current burst-and-queue profile.
+
+That historical benchmark shared one small request table. The current fake
+profile creates a small unique request body per accepted execution, but models
+no socket buffers, TLS state, kernel resources, provider behavior, or per-row
+process RSS. Both profiles validate scheduler bookkeeping only; neither is
+evidence that a provider or native transport can sustain 20,000 concurrent
+requests.
+
+Use a fake provider to isolate Aither's scheduling overhead from model
+throughput. Use a real local model/provider to establish the actual end-to-end
+limit; do not use that result as a universal Runtime concurrency guarantee.
+
+Initial benchmark loads should step through 1, 16, 64, 256, and 1,024
+in-flight executions, then increase toward 10,000-20,000 only if memory,
+latency, file descriptors, and provider limits remain within the chosen
+budgets. Establish numeric pass/fail thresholds from measured baselines rather
+than guessing them.
+
+## Implementation sequence
+
+1. Measure current Aitheron and history costs at 1,000, 10,000, and 20,000
+   resident Aitherons.
+2. Define execution lifecycle, queueing, overload, cancellation, and fairness
+   semantics.
+3. Prototype the scheduler with a deterministic asynchronous fake transport.
+4. Integrate the passive scheduler control plane with the Lua Runtime and
+   explicit runtime/provider/queue limits.
+5. Validate the active fixed worker-pool backend, including backpressure,
+   cancellation, deadlines, TLS, and Windows/Linux socket behavior.
+6. Add Java wrappers and cross-thread command/completion queues while retaining
+   blocking facades.
+7. Add resource limits and validate them under load before raising defaults.
+
+## Acceptance criteria
+
+- 10,000-20,000 resident Aitherons do not require a proportional number of OS
+  threads, Lua states, model instances, or idle sockets.
+- Independent executions can make progress concurrently up to explicit
+  runtime and provider limits.
+- No Lua state is accessed concurrently from multiple threads.
+- Slow provider I/O does not hold a Runtime-wide lock or block unrelated
+  executions.
+- Queues, histories, response buffers, and in-flight work have explicit,
+  testable bounds.
+- Active and passive transports produce the same execution, cancellation, and
+  completion semantics.
+- Performance claims are backed by reproducible benchmarks on both supported
+  native platforms.

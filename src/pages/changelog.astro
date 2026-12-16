@@ -1,0 +1,25 @@
+---
+import { marked } from "marked";
+import Base from "../layouts/Base.astro";
+import data from "../data/github.json";
+
+const releases = data.releases.map((release) => ({
+  ...release,
+  html: marked.parse(release.body || ""),
+  date: new Date(release.publishedAt).toISOString().slice(0, 10),
+}));
+---
+
+<Base title="Changelog, Aither Runtime releases" description="Release history of Aither Runtime, the embeddable AI agent runtime for Java and TypeScript.">
+  <div class="wrap" style="padding-top:56px">
+    <h1 style="font-size:36px;letter-spacing:-0.02em;margin:0 0 8px">Changelog</h1>
+    <p style="color:var(--muted);margin:0 0 24px">Generated from GitHub releases at build time.</p>
+    {releases.map((release) => (
+      <article class="release">
+        <h3><a href={release.url}>{release.name}</a></h3>
+        <div class="date">{release.date}{release.prerelease ? " · prerelease" : ""}</div>
+        <div class="prose" set:html={release.html} />
+      </article>
+    ))}
+  </div>
+</Base>

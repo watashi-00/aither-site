@@ -1,0 +1,282 @@
+---
+title: "SDK contract"
+source: "docs/sdk-contract.md"
+---
+
+This document defines Aither's public API surfaces and compatibility policy.
+It describes current 0.x behavior and the compatibility guarantees intended
+from 1.0; it does not promise backward compatibility for 0.x.
+
+## Public surfaces
+
+| Surface | Current contract |
+| --- | --- |
+| Lua Runtime | `require("aither").new(config)` creates the shared Runtime. Its documented API covers lifecycle, chat and streaming, embeddings, retrieval and indexing, persistence status, extensions, and opt-in Aitherons. |
+| Native C Shim | `native/include/aither/shim.h` defines a generic host boundary, not a second typed SDK. It currently reports `AITHER_SHIM_ABI_VERSION` 1. |
+| Java SDK | `io.aither.sdk.*` provides typed embedded-Runtime APIs, including session persistence, document deletion, and lifecycle inspection. `io.aither.sdk.internal.*` is implementation detail. The optional `aither-service-client` artifact provides `AitherClient`, service health/readiness checks, and persistence status. |
+| JavaScript/TypeScript SDK | `sdks/aither-js` provides a typed embedded-Runtime API and async-iterable chat streams. Its capability inventory is in the [JavaScript SDK guide](https://github.com/watashi-00/Aither/blob/main/sdks/aither-js/README.md). |
+| Standalone HTTP service | A narrower `/v1` API for health, stateless text chat, embeddings, indexing, deletion, retrieval, metrics, and persistence status. Chat is available when the host configures a worker-transport-capable provider. |
+| Lua extensions | Extension manifests declare an `aither_api` compatibility range; the current extension contract uses API major version 1. |
+
+These are separate compatibility surfaces. A version for one surface does not
+implicitly version or guarantee another. The HTTP service's local-only network
+and authentication behavior is documented in [service.md](/docs/service); the
+extension contract is in [extensions.md](/docs/extensions).
+
+## Current capability coverage
+
+| Capability | Lua Runtime | Native C Shim | Java typed API | JavaScript typed API | Extension access | Standalone HTTP |
+| --- | --- | --- | --- | --- | --- | --- |
+| Chat and streaming | Yes; pull-based | Generic Runtime dispatch | Yes; pull-based | Yes; async iterable | Uses documented Lua Runtime methods when the Runtime is running; no automatic event broadcast | Stateless text chat; JSON and SSE |
+| Embeddings and batches | Yes | Generic Runtime dispatch | Yes | Yes | Calls documented Runtime methods | Yes |
+| Indexing and retrieval | Yes, including chunking, metadata filters, and delete when the store supports it | Generic Runtime dispatch | Index, retrieve, and delete are typed; no chunking or metadata filter yet | Index (with chunking options), retrieve (with metadata filter), and delete | Calls documented Runtime methods | Index (with chunking options), retrieve (with metadata filter), and delete |
+| Aitherons and sessions | Aitherons plus an independent SessionStore | Generic Runtime dispatch | Resident Aitherons, typed SessionStore configuration, and session deletion | Typed Aitheron lifecycle and session operations | Calls documented Runtime methods | Not exposed |
+| Persistence status | Pending and failed write status, plus retry | Generic Runtime dispatch | Typed status records and retry results | Typed status and retry operations | Calls documented Runtime methods | Status route; no retry route |
+| Extensions | Load, inspect capabilities, and invoke operations | Generic Runtime dispatch | Load and invoke operations | Load and invoke operations | Declared operations and capabilities are invocable through the Runtime | No extension invocation route |
+| Testing tooling | Fake provider, record/replay, and eval harness | Generic Runtime dispatch | `io.aither.sdk.testing.FakeProvider` configuration helper | `fakeProvider` / `replayProvider` configuration helpers | Uses documented Lua Runtime methods | Not exposed; the fake provider has no worker transport |
+
+The standalone HTTP routes for these operations are `POST /v1/chat`,
+`POST /v1/chat/stream`, `POST /v1/embeddings`,
+`POST /v1/documents/index`, `POST /v1/documents/delete`, `POST /v1/retrieve`, and
+`GET /v1/persistence`. Health and metrics endpoints are operational routes;
+their request and response details are in [service.md](/docs/service).
+
+Bindings may expose different subsets of the capabilities in the table, but
+must preserve the documented semantics of each operation they expose. Java's
+generic `AitherRuntime.invoke(...)` is an advanced escape hatch; it does not
+make an otherwise undocumented method part of the supported typed API.
+The C Shim's generic dispatch has the same limitation. Extension access is
+described separately in the [extension guide](/docs/extensions); it is not an
+additional sandbox or permission boundary.
+
+## Events, callbacks, and hooks
+
+These are separate mechanisms, and availability differs by surface:
+
+| Mechanism | Lua Runtime | Java SDK | JavaScript SDK | Extension access | Standalone HTTP |
+| --- | --- | --- | --- | --- | --- |
+| Extension lifecycle | Not applicable | Not applicable | Not applicable | `initialize`, `start`, and `shutdown` callbacks | Not exposed |
+| Provider/tool hooks | `before_provider`, `after_provider`, `before_tool`, `after_tool` | Not in the typed API | Not in the typed API | Register hooks before Runtime start | Not exposed |
+| Chat stream | `delta`, optional tool-call events, and `completed` | `delta` and `completed` | `delta` and `completed` | An extension can use the Lua Runtime stream API; events are not broadcast to every extension | `delta` and `completed`; internal tool events are not forwarded |
+| Tool-call event inspection | `Runtime:tool_events()` and Lua stream/scheduled execution events | Not in the typed API | Not in the typed API | Available through the Runtime method and applicable Lua stream APIs | Not exposed |
+| Bounded lifecycle & operation events | `Runtime:use_event(callback)`, `Runtime:poll_events()`, `Runtime:event_count()` | Not in the typed API | Not in the typed API | Not exposed | Not exposed |
+
+Java and JavaScript currently type only `delta` and `completed` chat stream
+events. A Runtime event is not automatically a callback to extensions:
+extensions receive lifecycle callbacks, register hook callbacks, or consume
+events from a specific stream. See the [extension guide](/docs/extensions) for
+callback arguments, lifecycle constraints, and tool event contents.
+
+The bounded event drain emits provider, tool, retry, persistence, lifecycle,
+and hook failure events. Each event carries an operation, provider, model, duration, outcome,
+and optional error code and attempt number. Events never include prompts, tool
+arguments, credentials, or response content by default. The buffer is bounded
+(`events.max_events`, default 1024); overflow drops the oldest events and
+reports the drop count on the next drain.
+
+## Data and operation semantics
+
+- **Configuration:** the host selects providers and models; Aither does not
+  bundle model weights. Lua and Java configure chat, embedding, and storage
+  providers independently. Provider-specific options are passed through to
+  their providers; a `SessionStore` and `VectorStore` are independent
+  capabilities. Java requires a stable `sessionId` when its `SessionStore` is
+  configured. Java's upcoming 0.3.1 builder adds `maxInstructionsPerCall` for
+  configuring the per-call Lua instruction budget. Option keys beginning with
+  `_aither_` are reserved for Runtime internals and rejected by the typed Java
+  option APIs.
+- **Chat:** messages use `system`, `user`, `assistant`, or `tool` roles.
+  Content may be text or provider-supported structured content; provider
+  fields can pass through. The normalized response contains an assistant
+  message and model, with finish reason and usage when available. Stateless
+  chat uses only the history supplied for that request.
+- **Structured output:** a chat request may set `response_format` with
+  `type = "json_schema"` and a `schema`. The provider must declare
+  `supports_structured_output`; otherwise the call fails before contacting
+  it. The validated value is exposed as `parsed` on the normalized result
+  in the Lua Runtime and both SDKs; the textual assistant content remains
+  available for compatibility. Non-streaming calls retry invalid JSON or
+  schema results once by default (`max_repairs`); exhausted repairs fail
+  with `invalid_structured_output`. Streaming does not repair: its
+  completed event carries `parsed` and `max_repairs` must be zero. The
+  standalone HTTP service does not accept `response_format` or
+  `max_repairs`.
+- **Cross-provider chat options:** a small provider-neutral option set
+  (`temperature`, `top_p`, `max_output_tokens`, `seed`, `stop`) is validated
+  against each provider's declared support (`supported_chat_options`).
+  Unsupported neutral options fail explicitly rather than being silently
+  ignored. Provider-specific options live under the `options` sub-table.
+- **Provider resilience:** chat and embedding configurations may declare
+  ordered `fallbacks`, a per-provider `timeout` budget, and a `resilience`
+  policy with bounded retry/jitter, a per-provider circuit breaker, and a
+  token-bucket rate limit. Nothing is enabled by default. Fallback happens
+  only after retryable failure, an open circuit, or local rate-limit
+  rejection; non-retryable failures surface immediately. Streaming retries
+  and falls back only before the first delta, and an already-executed tool
+  is never retried. Java exposes the same policy through
+  `ProviderResilience`; TypeScript through `ProviderResilienceOptions`.
+  See the [provider guide](/docs/providers) for defaults and error fields.
+- **HTTP chat:** the service accepts stateless plain-text messages with
+  `system`, `user`, or `assistant` roles. It does not accept tool calls,
+  multimodal content, provider/model selection, or internal `_aither_*`
+  options. Generation options are restricted to the configured provider's
+  service allowlist.
+- **Embeddings:** a result contains a model name and a dense vector of finite
+  numbers. Batch embedding preserves input order, returns an empty list for
+  empty input, and fails the whole operation if an item fails. The Runtime
+  uses a provider's native batch method when available and otherwise embeds
+  inputs sequentially.
+- **Retrieval:** documents require non-empty IDs and text and may include
+  metadata. Search results preserve adapter ranking order and have finite,
+  adapter-defined scores; score scales are not comparable across stores.
+  Java's `deleteDocuments` returns the count confirmed by the VectorStore; a
+  queued outbox delete returns zero until remote confirmation. Invalid data
+  and adapter failures are errors, not empty-result fallbacks.
+- **Persistence:** Java exposes immutable `PersistenceStatus` records keyed by
+  capability and provider retry result maps. A store appears only when it
+  implements the relevant status or retry operation. The Java service client
+  returns typed persistence status from either its embedded Runtime or the
+  standalone service.
+- **Aitherons:** the JavaScript SDK exposes the same explicit resident
+  lifecycle operations as the Java Runtime API. A stable `sessionId` is
+  required when a SessionStore is configured; destroying an Aitheron does not
+  delete its persisted session.
+- **Extensions:** manifests declare an `aither_api` range. The Runtime can
+  load one or more trusted Lua extensions, report declared capabilities, and
+  invoke named operations or capability operations. The extension contract
+  passes one argument table to each operation.
+
+See the [Java SDK guide](https://github.com/watashi-00/Aither/blob/main/sdks/aither-java/README.md),
+[retrieval guide](/docs/retrieval), [persistence guide](/docs/persistence), and
+[concurrency guide](/docs/concurrency) for implementation-specific details.
+
+## Lifecycle, streaming, and concurrency
+
+- The Lua Runtime is created, started, and stopped by its host. Operations
+  require a running Runtime. Aitheron management is opt-in; each Aitheron is
+  created explicitly, can have its history cleared, and is destroyed
+  separately from deleting a persistent session. With a SessionStore, the
+  host supplies a stable `session_id`; destroying the resident Aitheron does
+  not delete that session, and deleting an active session is rejected.
+- A chat stream produces `delta` events followed by a `completed` event with
+  the normalized response. Lua and Java expose pull-based streams; Java's
+  `ChatStream` implements the `ChatEventStream` abstraction. Reads can block.
+  Closing a stream requests cancellation and discards an incomplete
+  Aitheron turn. Prompt cancellation depends on the active provider transport
+  honoring cancellation.
+- `timeout` limits an individual transport operation. `total_timeout` limits
+  the whole provider request and defaults to `timeout`; both are expressed in
+  seconds in the Lua and Java configurations.
+- Calls on one C Shim handle must be serialized by the host. The Java embedded
+  Runtime routes Lua operations through an owner executor; `isStarted()` and
+  `isClosed()` are read-only lifecycle observations. The service client can
+  share an already-started Runtime without taking ownership of its lifecycle.
+  Service health and readiness checks require the service transport. The
+  client documents its own thread safety; that guarantee does not automatically
+  apply to other clients. Thread-safety guarantees are surface-specific.
+
+## C Shim value and ownership rules
+
+The current Shim accepts null, booleans, finite numbers, UTF-8 strings, arrays,
+string-keyed objects, and light userdata inputs. Inputs are borrowed; returned
+values and errors are owned and must be cleared with their matching functions.
+The bootstrap factory receives host configuration and returns a Lua Runtime.
+These rules are defined in the public
+[Shim header](https://github.com/watashi-00/Aither/blob/main/native/include/aither/shim.h).
+
+The Shim returns distinct statuses for invalid arguments, Lua errors, invalid
+responses, and allocation failures. The error message is owned as well.
+
+The generic value format does not define host-language callback semantics or
+make every method reachable through `aither_shim_invoke` a supported SDK API.
+The supported host-level contract is the documented and typed surface for each
+SDK.
+
+## Error behavior
+
+Lua validation, provider, and adapter failures are raised to the caller.
+Asynchronous scheduler submission can additionally return `nil` and a bounded
+error code when it cannot accept work. The C Shim maps boundary failures to its
+status enum. Java argument validation uses Java exceptions; Runtime failures
+propagate as runtime exceptions, with checked failures wrapped by the SDK.
+The HTTP service returns JSON error codes and HTTP statuses, and intentionally
+redacts internal provider details. There is no shared cross-language error
+taxonomy. Language-specific clients must preserve
+failure-vs-success behavior and report errors using their documented native
+error types; the C Shim and HTTP service retain their own status/code sets.
+
+## Compatibility policy
+
+- **Before 1.0:** public APIs may change incompatibly between releases. Each
+  breaking change must be called out in release notes with migration guidance.
+  Avoid compatibility aliases that are already known to be unused; do not add
+  deprecation periods by default.
+- **At and after 1.0:** use Semantic Versioning per published SDK package.
+  Breaking public API or behavior changes require a major version; compatible
+  additions use a minor version; compatible fixes use a patch version.
+- **Independent protocols:** version the C ABI, HTTP routes, and extension
+  manifest API according to their own compatibility rules. A breaking HTTP
+  contract requires a new route major; a breaking extension API requires a new
+  `aither_api` major. An incompatible C header layout, enum, or function
+  contract increments `AITHER_SHIM_ABI_VERSION`. Extend structs only through
+  their defined size/version mechanism; otherwise use a new ABI version. Keep
+  each rule explicit rather than inferring it from an SDK package version.
+- **Public versus internal:** only documented, exported APIs are supported.
+  Implementation packages, scheduler plumbing, and undocumented methods
+  reachable through the generic Shim may change without being treated as
+  supported public APIs.
+
+## Asynchronous host tools and storage
+
+The Runtime supports bounded asynchronous request/result paths for host-owned
+tools and storage adapters (`session_store`, `vector_store`). These are
+opt-in and require the Runtime to be started with concurrency configured
+(`max_in_flight`, `max_queued`, `max_pending_events`).
+
+| Operation | Lua Runtime | Java typed API | JavaScript typed API |
+| --- | --- | --- | --- |
+| Submit async tool | `runtime:submit_async_tool(request)` | `submitAsyncTool(request)` | `submitAsyncTool(request)` |
+| Submit async storage | `runtime:submit_async_storage(request)` | `submitAsyncStorage(request)` | `submitAsyncStorage(request)` |
+| Cancel async operation | `runtime:cancel_async_tool(id)` | `cancelAsyncTool(id)` | `cancelAsyncTool(id)` |
+| Complete async operation | `runtime:complete_async_tool(id, result, failure)` | `completeAsyncTool(id, result, failure)` | `completeAsyncTool(id, result, failure)` |
+| Poll events | `runtime:poll_async_tools()` | `pollAsyncTools()` | `pollAsyncTools()` |
+
+- **Scope:** `submit_async_tool` is a request/result channel for work the host
+  executes. It does not consult the tool registry or allowlist, validate an
+  `input_schema`, or run tool hooks.
+- **Capacity:** async operations share the scheduler's `max_in_flight` with
+  other scheduled executions. Use `provider_limits` (`host_tool`,
+  `session_store`, `vector_store`, `chat`) to keep one kind from taking every
+  slot. Async operations do not use native transport workers.
+- **Ownership:** results and cancellations are delivered through local event
+  queues drained by `poll_async_tools` / `pollAsyncTools()`, and never appear in
+  `poll_executions()`. Native I/O workers
+  never call into Lua state; they perform transport work and report results back
+  to the owner thread.
+- **Deadlines:** each submission carries a `timeout_ms` (default 30s). The
+  Runtime enforces the deadline and rejects submissions that would exceed the
+  configured `max_pending_events` bound with `EVENT_BUFFER_FULL`.
+- **Terminal state:** each accepted operation reaches exactly one terminal
+  state: `SUCCEEDED`, `FAILED`, `TIMED_OUT`, or `CANCELLED`. Expiry is reported
+  by `poll_async_tools` without a completion from the host. A later completion
+  or cancellation for the same id is rejected.
+- **Queueing:** an operation waiting for a slot cannot be completed yet;
+  `complete_async_tool` returns `false` (Lua also returns `not_dispatched`).
+- **Lifecycle:** `Runtime:stop(options?)` (Lua), `AitherRuntime.stop(options?)`
+  (Java), and `AitherRuntime.stop(options?)` (JavaScript) accept a bounded
+  drain/cancel contract:
+
+  - `mode` (`"drain"` default, or `"cancel"`): drain lets in-flight executions
+    run to completion, rejects new submissions, cancels queued executions;
+    cancel cancels every queued and in-flight execution immediately.
+  - `timeout` (number, seconds): deadline for the shutdown; when it expires
+    the Runtime stops anyway, cancelling remaining in-flight work.
+
+  Every accepted execution receives exactly one terminal result
+  (`SUCCEEDED`, `FAILED`, `TIMED_OUT`, or `CANCELLED`). Cleanup is idempotent:
+  stopping an already-stopped Runtime is a no-op.
+- **Not HTTP-exposed:** async tool and storage operations are embedded-Runtime
+  only; the standalone HTTP service does not expose them.
+
+See the [concurrency guide](/docs/concurrency) for scheduler limits and
+backpressure semantics.

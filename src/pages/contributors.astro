@@ -1,0 +1,22 @@
+---
+import Base from "../layouts/Base.astro";
+import data from "../data/github.json";
+---
+
+<Base title="Contributors, Aither Runtime" description="The people building Aither Runtime, the embeddable AI agent runtime for Java and TypeScript.">
+  <div class="wrap" style="padding-top:56px">
+    <h1 style="font-size:36px;letter-spacing:-0.02em;margin:0 0 8px">Contributors</h1>
+    <p style="color:var(--muted);margin:0 0 32px">
+      Generated from the repository at build time.
+      <a href="https://github.com/watashi-00/Aither">Contributions are welcome.</a>
+    </p>
+    <div class="people">
+      {data.contributors.map((person) => (
+        <a class="person" href={person.url}>
+          <img src={person.avatar} alt="" width="44" height="44" />
+          <span>{person.login}<br /><span class="meta">{person.contributions} contributions</span></span>
+        </a>
+      ))}
+    </div>
+  </div>
+</Base>

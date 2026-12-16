@@ -1,0 +1,52 @@
+{
+  "fetchedAt": "2026-12-16T17:26:04.824Z",
+  "releases": [
+    {
+      "tag": "v0.3.0",
+      "name": "Aither v0.3.0",
+      "url": "https://github.com/watashi-00/Aither/releases/tag/v0.3.0",
+      "publishedAt": "2026-12-07T19:16:10Z",
+      "body": "## What's Changed\n* persistence: define M3 stores and SQL backend by @watashi-00 in https://github.com/watashi-00/Aither/pull/35\n* persistence: add PostgreSQL store adapters by @watashi-00 in https://github.com/watashi-00/Aither/pull/36\n* vector-store: add Qdrant adapter by @watashi-00 in https://github.com/watashi-00/Aither/pull/37\n* persistence: add durable outbox retries by @watashi-00 in https://github.com/watashi-00/Aither/pull/38\n* service: integrate M3 persistence providers by @watashi-00 in https://github.com/watashi-00/Aither/pull/39\n* service: split route handlers and bootstrap local test suites by @watashi-00 in https://github.com/watashi-00/Aither/pull/40\n* docs(java): align client transport documentation by @watashi-00 in https://github.com/watashi-00/Aither/pull/51\n* service: add metrics and parser robustness by @watashi-00 in https://github.com/watashi-00/Aither/pull/50\n* service: add bearer-token authentication by @watashi-00 in https://github.com/watashi-00/Aither/pull/49\n* service: protect health checks from idle connection floods by @watashi-00 in https://github.com/watashi-00/Aither/pull/46\n* runtime: report timeout when stream startup misses deadline by @watashi-00 in https://github.com/watashi-00/Aither/pull/47\n* feat(vector-store): add cosine top-k search and embedding config by @watashi-00 in https://github.com/watashi-00/Aither/pull/48\n* feat(extensions): complete M5 extension ecosystem by @watashi-00 in https://github.com/watashi-00/Aither/pull/57\n* docs: improve repository community onboarding by @watashi-00 in https://github.com/watashi-00/Aither/pull/58\n* docs: define public API contract by @watashi-00 in https://github.com/watashi-00/Aither/pull/75\n* refactor: reorganize repository and Java SDK layout by @watashi-00 in https://github.com/watashi-00/Aither/pull/76\n* fix(native): harden shim stack and OOM handling by @watashi-00 in https://github.com/watashi-00/Aither/pull/77\n* sdk(js): add self-contained JavaScript SDK by @watashi-00 in https://github.com/watashi-00/Aither/pull/78\n* service: add stateless chat HTTP routes by @watashi-00 in https://github.com/watashi-00/Aither/pull/87\n* docs: propose Spring and service architecture decisions by @watashi-00 in https://github.com/watashi-00/Aither/pull/79\n* native: bound Lua runtime resource use by @watashi-00 in https://github.com/watashi-00/Aither/pull/88\n* runtime: track worker-pool queue pressure and deadlines by @watashi-00 in https://github.com/watashi-00/Aither/pull/89\n* runtime: add named provider and tool registries by @watashi-00 in https://github.com/watashi-00/Aither/pull/90\n* runtime: execute model tool calls in a bounded loop by @watashi-00 in https://github.com/watashi-00/Aither/pull/91\n* runtime: add hooks and structured output by @watashi-00 in https://github.com/watashi-00/Aither/pull/92\n* core: centralize shared validation helpers by @watashi-00 in https://github.com/watashi-00/Aither/pull/93\n* runtime: finish provider and persistence review follow-ups by @watashi-00 in https://github.com/watashi-00/Aither/pull/94\n* providers: validate factories and enable Deno support by @watashi-00 in https://github.com/watashi-00/Aither/pull/96\n\n\n**Full Changelog**: https://github.com/watashi-00/Aither/compare/v0.2.0...v0.3.0",
+      "prerelease": false
+    },
+    {
+      "tag": "v0.2.0",
+      "name": "Aither v0.2.0",
+      "url": "https://github.com/watashi-00/Aither/releases/tag/v0.2.0",
+      "publishedAt": "2026-12-06T17:39:53Z",
+      "body": "## What's Changed\n* Add Lua extensions and selective CI by @watashi-00 in https://github.com/watashi-00/Aither/pull/4\n* Add chat stream cancellation and total deadlines by @watashi-00 in https://github.com/watashi-00/Aither/pull/5\n* feat(benchmarks): add chat streaming comparison by @watashi-00 in https://github.com/watashi-00/Aither/pull/6\n* runtime: add bounded concurrency and execution control by @watashi-00 in https://github.com/watashi-00/Aither/pull/15\n* core: complete M0 pluggable provider capabilities by @watashi-00 in https://github.com/watashi-00/Aither/pull/16\n* retrieval: complete M1 core across Lua and Java by @watashi-00 in https://github.com/watashi-00/Aither/pull/17\n* service: add standalone Lua service and Java client by @watashi-00 in https://github.com/watashi-00/Aither/pull/23\n* mvp: deliver hardened runtime, retrieval service, and Java SDK by @watashi-00 in https://github.com/watashi-00/Aither/pull/25\n\n\n**Full Changelog**: https://github.com/watashi-00/Aither/compare/v0.1.0...v0.2.0",
+      "prerelease": false
+    },
+    {
+      "tag": "v0.1.0",
+      "name": "Aither v0.1.0",
+      "url": "https://github.com/watashi-00/Aither/releases/tag/v0.1.0",
+      "publishedAt": "2026-12-05T18:46:00Z",
+      "body": "Initial release of the Aither Java SDK. Requires Java 17 or newer. Includes the native runtime bundle for Windows and Linux x86_64.",
+      "prerelease": false
+    }
+  ],
+  "contributors": [
+    {
+      "login": "watashi-00",
+      "url": "https://github.com/watashi-00",
+      "avatar": "/avatars/watashi-00.png",
+      "contributions": 394
+    },
+    {
+      "login": "claude",
+      "url": "https://github.com/claude",
+      "avatar": "/avatars/claude.png",
+      "contributions": 19
+    }
+  ],
+  "milestones": [
+    {
+      "title": "M7 - Agent Loop and Production Readiness",
+      "description": "Aither today is an excellent transport to model providers: chat, streaming, host tools, embeddings and retrieval behind one Runtime API in Java, JavaScript, C and Lua. M7 turns that transport into an agent runtime people can run in production: a first-class agent loop, observability, provider resilience, long-term memory and evaluation tooling. DX work (#166, #169, #171, #172) continues in parallel outside this milestone.",
+      "url": "https://github.com/watashi-00/Aither/milestone/8",
+      "openIssues": 8,
+      "closedIssues": 3
+    }
+  ]
+}
