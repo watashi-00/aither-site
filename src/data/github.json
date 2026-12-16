@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-12-16T17:26:04.824Z",
+  "fetchedAt": "2026-12-16T17:41:10.912Z",
   "releases": [
     {
       "tag": "v0.3.0",
@@ -30,13 +30,13 @@
     {
       "login": "watashi-00",
       "url": "https://github.com/watashi-00",
-      "avatar": "/avatars/watashi-00.png",
+      "avatar": "https://github.com/watashi-00.png?size=128",
       "contributions": 394
     },
     {
       "login": "claude",
       "url": "https://github.com/claude",
-      "avatar": "/avatars/claude.png",
+      "avatar": "https://github.com/claude.png?size=128",
       "contributions": 19
     }
   ],

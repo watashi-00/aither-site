@@ -99,21 +99,9 @@ async function fetchData() {
     .map((person) => ({
       login: person.login,
       url: person.html_url,
-      avatar: `/avatars/${person.login}.png`,
+      avatar: `https://github.com/${person.login}.png?size=128`,
       contributions: person.contributions,
     }));
-
-  const avatarDir = path.join(ROOT, "public/avatars");
-  await mkdir(avatarDir, { recursive: true });
-  for (const person of contributors.filter((p) => p.type === "User")) {
-    const response = await fetch(`${person.avatar_url}&s=128`, { headers });
-    if (response.ok) {
-      await writeFile(
-        path.join(avatarDir, `${person.login}.png`),
-        Buffer.from(await response.arrayBuffer()),
-      );
-    }
-  }
 
   const data = {
     fetchedAt: new Date().toISOString(),
