@@ -66,6 +66,43 @@ try {
       </div>
     </section>
 
+    <section class="block bench-summary">
+      <h2>Measured, not claimed</h2>
+      <p class="sub">
+        Aither against Spring AI, LangChain4j and LangChain Python, same
+        fake provider, 10,000 resident conversations. The full table,
+        conditions and the rows Aither loses are on the
+        <a href="/benchmarks">benchmarks page</a>.
+      </p>
+      <div class="bench-cards">
+        <a class="card bench-card" href="/benchmarks">
+          <span class="bench-number">418 B</span>
+          <span class="bench-label">Java heap per resident</span>
+          <span class="bench-context">Spring AI measured 1,841 B, LangChain4j 1,116 B.</span>
+        </a>
+        <a class="card bench-card" href="/benchmarks">
+          <span class="bench-number">207.8 MiB</span>
+          <span class="bench-label">RSS, 10,000 residents</span>
+          <span class="bench-context">Lowest of the JVM contenders, Spring AI 353.2 MiB.</span>
+        </a>
+        <a class="card bench-card" href="/benchmarks">
+          <span class="bench-number">146 ms</span>
+          <span class="bench-label">Init</span>
+          <span class="bench-context">Spring AI 825 ms, LangChain4j 407 ms.</span>
+        </a>
+        <a class="card bench-card" href="/benchmarks">
+          <span class="bench-number">418 req/s</span>
+          <span class="bench-label">Concurrent throughput</span>
+          <span class="bench-context">At concurrency 64, Spring AI 233, LangChain4j 314.</span>
+        </a>
+        <a class="card bench-card" href="/benchmarks">
+          <span class="bench-number">70.6 MiB</span>
+          <span class="bench-label">RSS at startup</span>
+          <span class="bench-context">Lowest of the four contenders measured.</span>
+        </a>
+      </div>
+    </section>
+
     <section class="block">
       <h2>What Aither is not</h2>
       <p class="sub">Stated plainly, so you can rule it out fast if it is not your shape of problem.</p>
@@ -101,18 +138,6 @@ try {
     </section>
 
     <section class="block">
-      <h2>Measured, not claimed</h2>
-      <p class="sub">
-        10,000 resident conversations against Spring AI, LangChain4j and
-        LangChain Python with the same fake provider: 418 B of Java heap
-        per resident and 207.8 MiB RSS for Aither, against 1,841 B and
-        353.2 MiB for Spring AI. Aither loses resident creation speed and
-        sequential overhead to the JVM contenders, and the page says so.
-        <a href="/benchmarks">Benchmarks with conditions and limits</a>
-      </p>
-    </section>
-
-    <section class="block">
       <h2>Project status</h2>
       <p class="sub">
         Aither is in the 0.x stage: the surface is usable and tested, and
@@ -144,3 +169,36 @@ try {
     });
   </script>
 </Base>
+
+<style>
+  .bench-summary { padding-top: 8px; }
+  .bench-cards {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 16px;
+  }
+  @media (max-width: 1020px) { .bench-cards { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 640px) { .bench-cards { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 420px) { .bench-cards { grid-template-columns: 1fr; } }
+  .bench-card { display: block; }
+  .bench-card:hover { border-color: var(--accent); text-decoration: none; }
+  .bench-number {
+    display: block;
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--accent);
+    margin-bottom: 6px;
+    white-space: nowrap;
+  }
+  .bench-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text);
+    margin-bottom: 8px;
+  }
+  .bench-context { display: block; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+</style>
