@@ -197,9 +197,23 @@ pre.code {
 .prose blockquote { border-left: 3px solid var(--accent); margin-left: 0; padding-left: 16px; color: var(--muted); }
 .prose img { max-width: 100%; }
 
-.docs-layout { display: grid; grid-template-columns: 240px 1fr; gap: 48px; padding-top: 48px; }
-@media (max-width: 860px) { .docs-layout { grid-template-columns: 1fr; } }
-.docs-nav { display: flex; flex-direction: column; gap: 4px; }
+.docs-layout { display: grid; grid-template-columns: 240px 1fr; gap: 48px; padding-top: 48px; align-items: start; }
+.docs-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: sticky;
+  top: 84px;
+  max-height: calc(100vh - 108px);
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+@media (max-width: 860px) {
+  .docs-layout { grid-template-columns: 1fr; }
+  .docs-nav { position: static; max-height: none; overflow: visible; padding-right: 0; }
+}
 .docs-nav a { color: var(--muted); padding: 6px 10px; border-radius: 7px; font-size: 15px; }
 .docs-nav a:hover { color: var(--text); text-decoration: none; background: var(--surface); }
 .docs-nav a.active { color: var(--accent); background: var(--surface); }
