@@ -1,6 +1,7 @@
 ---
 title: "Fuzzing"
 source: "docs/fuzzing.md"
+description: "Fuzzing the Aither runtime: libFuzzer harnesses with AddressSanitizer and UndefinedBehaviorSanitizer over parsers that consume untrusted bytes."
 ---
 
 Aither fuzzes the code paths that consume untrusted bytes with libFuzzer

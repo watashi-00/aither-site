@@ -1,6 +1,7 @@
 ---
 title: "Concurrency"
 source: "docs/concurrency.md"
+description: "Concurrency in the Aither embeddable LLM runtime: many resident conversations in one process, worker pools, cancellation and overload behavior."
 ---
 
 ## Goal
@@ -57,8 +58,8 @@ Ollama, OpenAI, and Anthropic. It uses a fixed native worker pool and resumes
 Lua coroutines only when the owner thread calls `poll_executions()`. Workers
 perform network I/O only; they never access Lua state or Aitheron history.
 Synchronous Java APIs and pull-based streams remain blocking. The Java SDK
-exposes this worker path only through `Aitheron.chatAsync(...)` and
-`chatWithOptionsAsync(...)`, which return `CompletableFuture` values.
+exposes this worker path only through `Aitheron.chatAsync(...)`, which returns
+a `CompletableFuture`.
 
 The standalone service also uses its bounded native worker pool for stateless
 chat requests. It advances the Runtime's pull-based chat stream on the Lua
@@ -167,7 +168,7 @@ Add a non-blocking submission/poll or completion-based API for hosts that need
 to drive many executions concurrently. Define thread-safety explicitly:
 
 The Java SDK currently exposes completion-based Aitheron chat through
-`chatAsync(...)` and `chatWithOptionsAsync(...)`; synchronous chat and
+`chatAsync(...)`; synchronous chat and
 pull-based `ChatStream` reads remain blocking.
 
 - A Runtime has one Lua owner thread.
@@ -205,8 +206,12 @@ drain/cancel contract:
   stops.
 
 In both modes every accepted execution receives exactly one terminal result
-(`SUCCEEDED`, `FAILED`, `TIMED_OUT`, or `CANCELLED`). Cleanup is idempotent:
-stopping an already-stopped Runtime is a no-op. If a cleanup step fails, the
+(`SUCCEEDED`, `FAILED`, `TIMED_OUT`, or `CANCELLED`). Terminal stream and
+completion events produced during shutdown are delivered to the host event
+drain, so they stay observable through `runtime:poll_events()` or
+`use_event` callbacks after `stop()` returns; async tool and storage
+outcomes stay available through `runtime:poll_async_tools()`. Cleanup is
+idempotent: stopping an already-stopped Runtime is a no-op. If a cleanup step fails, the
 remaining steps still run, the Runtime becomes `STOPPED`, and `stop()` then
 raises the collected errors. Options: `mode`
 (`"drain"` or `"cancel"`, default `"drain"`) and `timeout` in seconds; when the
@@ -226,6 +231,43 @@ local events = runtime:poll_executions()
 -- events.stream_events contains { id, aitheron_id, event } deltas/completions
 runtime:cancel_execution(execution_id)
 ```
+
+Every accepted stream emits exactly one terminal stream event: the
+`completed` event on success, or a `{ type = "cancelled" | "timed_out" |
+"failed" }` event otherwise, including streams cancelled or expired while
+still queued. When the model calls a host-owned tool, the stream emits a
+`tool_call_requested` event and parks without consuming a worker; deliver
+the result with
+`runtime:submit_execution_tool_result(execution_id, call_id, envelope)`,
+where the envelope is `{ ok = true, result = ... }` or
+`{ ok = false, error = { code = ..., message = ... } }`. The stream resumes
+on the next `poll_executions()` call. Cancellation and the total deadline
+still apply while parked.
+
+Driving executions does not require busy-polling. `poll_executions()` is
+non-blocking; `wait_executions(timeout_ms)` parks the owner thread until
+execution events are available, the nearest execution deadline approaches,
+or the timeout expires, and returns the same event table as
+`poll_executions()` (possibly empty on timeout):
+
+```lua
+local events = runtime:wait_executions(1000)
+```
+
+The native worker pool signals the wait when a worker enqueues a data or
+terminal event, so wakeup latency does not depend on a poll interval and an
+idle wait burns no owner-thread CPU. The wait never parks past the nearest
+execution deadline, so total deadlines are enforced while parked, including
+for executions still queued in the scheduler or the native pool. A nil
+`timeout_ms` waits until the next event or deadline and returns immediately
+when no execution is in flight. Cancellation and host tool results are
+owner-thread calls, so a host that must issue them while executions run
+should pass a bounded `timeout_ms`; those calls are delayed by at most that
+bound. The Java SDK async chat coordinator drives executions with this wait
+instead of a fixed polling interval, with the bound kept at the previous
+10 ms interval so queued submissions, cancellations, and shutdown are not
+delayed further than before. The JavaScript SDK has no `poll_executions`
+loop to convert.
 
 For active worker-pool streams, the total deadline starts when the Runtime
 accepts the submission. Time spent in the scheduler queue, setting up the
@@ -252,9 +294,18 @@ in the queue-wait samples. Before the first active stream, the diagnostics
 report zero values.
 
 Configure `concurrency.worker_count` to choose the number of native workers; it
-defaults to `min(4, max_in_flight)` and must not exceed 64 or
-`max_in_flight`. `max_in_flight` is also the maximum number of tasks submitted
-to the native pool; `max_queued` remains the scheduler's additional waiting
+defaults to `min(16, max_in_flight)` and must not exceed 256 or
+`max_in_flight`. `worker_count` is the I/O concurrency knob: it is the maximum
+number of provider streams in progress at once, and a long stream holds its
+worker for the whole response, so size it for the number of simultaneous
+streams the host expects, not for resident Aitherons. Raising `max_in_flight`
+alone only deepens the queue in front of the same workers. The 256 cap is a
+sanity bound on thread creation; provider quotas, rate limits, and file
+descriptors bound real deployments earlier, and `provider_limits` can cap a
+single provider below the pool size. The measurements behind these defaults,
+including why multiplexed provider I/O was not adopted, are in
+[performance](/docs/performance). `max_in_flight` is also the maximum number of
+tasks submitted to the native pool; `max_queued` remains the scheduler's additional waiting
 capacity. The sum of those two limits and `max_pending_events` are each capped
 at 65,536. The pool is created on the first active stream and released by
 `Runtime:stop()`. Active Aitheron chat streams use the scheduler provider key
@@ -291,6 +342,60 @@ scheduler:complete(execution_id, response, error)
 `TIMED_OUT`; successful submissions return an execution identifier.
 `poll()` returns ready requests, cancellation requests, and terminal completion
 events. This is an internal prototype, not yet a stable Runtime or SDK API.
+
+## Agent loop execution
+
+An agent run executes on the Runtime owner thread like chat. Each step is
+one provider call; the tool calls in one assistant message form one batch.
+Within a batch, approval decisions are collected first and a denied or
+late approval executes nothing in the batch. Host tools are then
+dispatched together in one `tool_calls_requested` event, so the host SDK
+can execute them in parallel on its own threads or event loop while the
+Runtime parks the stream; Lua tools execute sequentially on the owner
+thread after the host batch completes. Tool result messages and
+`tool_call_finished` events are emitted in the original call order
+regardless of host completion order, so the transcript the model sees is
+deterministic. Retried tools form a new round of the same batch and count
+against the same tool budget.
+
+Bounds are explicit and checked before side effects where the batch
+shape allows it: `max_steps` provider calls, `max_tool_calls` tool
+executions including retries (a batch or retry round that does not fit
+executes nothing), `max_total_tokens` summed provider-reported tokens
+(checked after the provider response, before its tools run), and a run
+deadline from `total_timeout` capped by `max_duration_ms`. Per-tool
+timeouts and the approval timeout are also capped by the remaining run
+deadline; a host result or approval decision that arrives after its
+deadline becomes a structured `tool_timeout` failure or an approval
+denial instead of executing late. Cancellation closes the stream and
+takes effect between steps and while parked on host dispatch; an
+in-flight provider call is bounded by its transport timeout rather than
+interrupted mid-call, because agent steps use the non-streaming provider
+call so providers without streaming support can run agents.
+
+Per-step allocation is bounded by the run policy: one step event pair,
+one started and finished event per tool attempt, one entry per call in
+the current batch, and the working transcript, whose tool results are
+truncated to `max_tool_result_bytes` each. The transcript grows with
+steps and tool calls, and each provider call copies it for hooks exactly
+like chat; the terminal result copies the transcript and tool messages
+once. There is no per-step allocation that scales with anything other
+than the current transcript and batch.
+
+Measured with `benchmarks/aither/agent_loop_overhead.lua` (synthetic
+provider answering immediately, Lua 5.5.1, Linux x86_64, AMD EPYC 9D25,
+median of five rounds of 3,000 operations), orchestration only:
+
+| Workload | Direct chat | Agent loop | Overhead |
+| --- | ---: | ---: | ---: |
+| One step, no tools | 36 us/op | 46 us/op | about 10 us |
+| Three Lua tool steps plus final answer | 269 us/op | 356 us/op | about 87 us, roughly 22 us per step |
+
+The percentages against an immediate synthetic provider (about 26% and
+32%) overstate the cost next to any real provider call, which is
+milliseconds at best; the absolute per-step overhead is the number to
+budget with. Re-run the benchmark on the target machine before quoting
+it for capacity planning.
 
 ## Capacity controls
 
@@ -338,10 +443,16 @@ Each scale runs in its own process. Output is written to
 The scheduler prototype's burst-and-queue benchmark (`scheduler_scale.lua`,
 active limits of 1 to 20,000 with twice as many queued requests and a
 deterministic 8-18 ms virtual service delay) was removed with the old
-unified runner and has no current replacement; the scheduler figures below
-are historical. They measured scheduler bookkeeping and the fake driver's
-state, not real socket, TLS, kernel, provider, or process-RSS costs, and
-must not be described as 20,000 concurrent provider calls.
+unified runner; the scheduler figures below are historical. They measured
+scheduler bookkeeping and the fake driver's state, not real socket, TLS,
+kernel, provider, or process-RSS costs, and must not be described as
+20,000 concurrent provider calls. The current replacement for operational
+measurement is the capacity characterization harness in
+`benchmarks/aither/capacity/`, which drives the real worker pool against
+a controlled loopback provider and records RSS, latency percentiles,
+throughput, saturation, overload backpressure, recovery, and
+cancellation cost; results and limits are in
+[performance.md](/docs/performance).
 
 The largest successful scales in a report are a machine-specific measurement,
 not portable defaults or a universal support guarantee. No CI timing

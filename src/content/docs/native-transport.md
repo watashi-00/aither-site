@@ -1,6 +1,7 @@
 ---
 title: "Native transport"
 source: "docs/native-transport.md"
+description: "Native transport in Aither: TCP and TLS, HTTP parsing and the in-process C shim behind the Java and TypeScript SDKs."
 ---
 
 The native layer provides byte-oriented TCP/TLS transport, a TCP listener for

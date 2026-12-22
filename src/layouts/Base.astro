@@ -4,10 +4,14 @@ import "../styles/global.css";
 interface Props {
   title: string;
   description?: string;
+  ogType?: string;
+  jsonLdExtra?: object;
 }
 const {
   title,
-  description = "Aither brings AI capabilities directly into your applications through a language-agnostic runtime, native SDKs and extensible model providers.",
+  description = "Aither is an embeddable LLM runtime and agent SDK for Java and TypeScript. Chat, streaming, embeddings and retrieval in your own process, no Python sidecar required.",
+  ogType = "website",
+  jsonLdExtra,
 } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const ogImage = new URL("/og-image.png", Astro.site);
@@ -18,8 +22,8 @@ const jsonLd = {
   name: "Aither Runtime",
   applicationCategory: "DeveloperApplication",
   description:
-    "A language-agnostic embeddable AI agent runtime for integrating AI capabilities into Java and TypeScript applications.",
-  operatingSystem: "Windows, Linux",
+    "An embeddable LLM runtime and agent SDK for Java and TypeScript: chat, streaming, tool calls, embeddings and retrieval inside your own process, without a Python sidecar.",
+  operatingSystem: "Windows, Linux, macOS",
   programmingLanguage: ["Java", "TypeScript", "Lua", "C"],
   url: Astro.site?.toString(),
   codeRepository: "https://github.com/watashi-00/Aither",
@@ -37,7 +41,7 @@ const jsonLd = {
     <link rel="canonical" href={canonical} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={ogType} />
     <meta property="og:site_name" content="Aither Runtime" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:url" content={canonical} />
@@ -46,7 +50,9 @@ const jsonLd = {
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    {jsonLdExtra && <script type="application/ld+json" set:html={JSON.stringify(jsonLdExtra)} />}
     <title>{title}</title>
   </head>
   <body>
@@ -56,6 +62,7 @@ const jsonLd = {
         <nav class="main">
           <a href="/docs/providers">Docs</a>
           <a href="/benchmarks">Benchmarks</a>
+          <a href="/faq">FAQ</a>
           <a href="/changelog">Changelog</a>
           <a href="/contributors">Contributors</a>
           <a href="https://github.com/watashi-00/Aither">GitHub</a>

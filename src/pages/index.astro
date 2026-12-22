@@ -34,15 +34,16 @@ try {
 }`;
 ---
 
-<Base title="Aither Runtime, embeddable AI agent runtime for Java and TypeScript" description="Aither Runtime, embeddable AI agent runtime for Java and TypeScript. Provider agnostic, no Python required.">
+<Base title="Aither Runtime: embeddable LLM runtime and Java/TypeScript SDK, no Python" description="Embeddable LLM runtime and agent SDK for Java and TypeScript. Chat, streaming, tool calls, embeddings and retrieval in your own process, an alternative to Spring AI and LangChain without a Python sidecar.">
   <div class="wrap">
     <section class="hero">
       <h1>Run AI inside your application, <span class="accent">in the language you already use.</span></h1>
       <p class="lede">
-        Aither embeds chat, streaming, embeddings, and retrieval in host
-        applications through one shared Runtime. Typed Java and
-        TypeScript SDKs, a Lua core, and a native layer, connecting to
-        local or cloud model providers.
+        Aither is an embeddable LLM runtime: chat, streaming, tool
+        calls, embeddings, and retrieval inside your own process, through
+        typed Java and TypeScript SDKs over one shared runtime. No Python
+        sidecar, no model weights shipped. It connects to local or cloud
+        providers such as Ollama, OpenAI-compatible APIs, and Anthropic.
       </p>
       <div class="install">
         <div class="card">
@@ -135,6 +136,17 @@ try {
         <div class="card"><h3>Retrieval and persistence</h3><p>Embeddings, vector stores, and SQL-backed persistence behind runtime contracts instead of per-app glue. <a href="/docs/retrieval">Retrieval</a></p></div>
         <div class="card"><h3>Small native footprint</h3><p>Stripped, release-built native libraries. The Java bridge links no OpenSSL; TLS lives only in the transport module.</p></div>
       </div>
+    </section>
+
+    <section class="block">
+      <h2>Evaluating Aither?</h2>
+      <p class="sub">
+        How it differs from Spring AI and LangChain, what it costs per
+        resident conversation, which platforms and providers are
+        supported, and what the 0.x stage means for API stability. The
+        <a href="/faq">FAQ</a> answers the questions that come up first,
+        with the limits stated.
+      </p>
     </section>
 
     <section class="block">

@@ -20,7 +20,7 @@ const nav = order
   .filter(Boolean);
 ---
 
-<Base title={`${doc.data.title}, Aither Runtime documentation`}>
+<Base title={`${doc.data.title}, Aither Runtime documentation`} description={doc.data.description} ogType="article">
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
       {nav.map((entry) => (

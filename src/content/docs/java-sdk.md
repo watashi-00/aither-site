@@ -1,6 +1,7 @@
 ---
 title: "Java SDK"
 source: "sdks/aither-java/README.md"
+description: "Aither Java SDK: an LLM SDK for Java without Python. Typed chat, streaming, embeddings, retrieval and resident agents embedded in your JVM process."
 ---
 
 `AitherRuntime` manages the embedded Runtime lifecycle and provides typed APIs
@@ -36,7 +37,7 @@ handles, capability values, configuration, and the optional service client:
 | Package | Types | Role |
 | --- | --- | --- |
 | `io.aither.sdk.runtime` | `AitherRuntime`, `AitherRuntimeBuilder`, `Aitheron`, `AitheronConfig`, `ChatStream`, `ProviderResilience`, `SessionStoreConfig`, `PersistenceStatus` | Embedded runtime lifecycle, persistence, and live handles |
-| `io.aither.sdk.chat` | `ChatEventStream`, `ChatMessage`, `ChatOptions`, `ChatProviderConfig`, `ChatResponse`, `ChatStreamEvent`, `ChatUsage` | Chat inputs, options, streams, and immutable response values |
+| `io.aither.sdk.chat` | `ChatEventStream`, `ChatMessage`, `ChatOptions`, `ChatProviderConfig`, `ChatResponse`, `ChatStreamEvent`, `ChatUsage`, `ContentPart` | Chat inputs, options, streams, and immutable response values |
 | `io.aither.sdk.embedding` | `Embedding`, `EmbeddingProviderConfig` | Embedding values and provider configuration |
 | `io.aither.sdk.retrieval` | `Document`, `VectorSearchResult`, `VectorStoreConfig` | Retrieval values, document deletion, and VectorStore configuration |
 | `io.aither.sdk.service` | `AitherServiceDeployment` | Declarative deployment settings; does not launch a service |
@@ -57,7 +58,7 @@ The responsibility-based package layout is intentionally source-breaking; old
 `io.aither.sdk` imports are not retained as compatibility facades.
 
 Runtime and client operations are synchronous unless the method name ends in
-`Async`. `Aitheron.chatAsync(...)` and `chatWithOptionsAsync(...)` return a
+`Async`. `Aitheron.chatAsync(...)` returns a
 `CompletableFuture`. `ChatStream` implements the `ChatEventStream` interface.
 It is not an asynchronous stream: it is a pull-based iterator, and reads such
 as `hasNext()` may block while waiting for provider output. `isStarted()` and
@@ -65,14 +66,14 @@ as `hasNext()` may block while waiting for provider output. `isStarted()` and
 
 ## Maven dependency
 
-Version `0.5.0` of the core SDK is published on Maven Central. Add this
+Version `0.6.0` of the core SDK is published on Maven Central. Add this
 dependency to a Maven project:
 
 ```xml
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-sdk</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
 </dependency>
 ```
 
@@ -85,7 +86,7 @@ standalone HTTP client, also add:
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-service-client</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
 </dependency>
 ```
 
@@ -112,14 +113,14 @@ local Maven repository with its POM:
 for artifact in aither-sdk aither-service-client \
     aither-spring-boot-starter aither-spring-ai; do
   mvn install:install-file \
-    -Dfile="${artifact}-0.5.0.jar" \
-    -DpomFile="${artifact}-0.5.0.pom"
+    -Dfile="${artifact}-0.6.0.jar" \
+    -DpomFile="${artifact}-0.6.0.pom"
 done
 ```
 
 Then depend on version `0.5.0` as usual; Maven resolves it from the local
 repository. Only `aither-sdk` carries native assets. The npm tarball from
-the same run installs with `npm install ./aither-runtime-sdk-js-0.5.0.tgz`.
+the same run installs with `npm install ./aither-runtime-sdk-js-0.6.0.tgz`.
 
 ## Spring Boot integration
 
@@ -134,12 +135,12 @@ use Spring Boot:
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-spring-boot-starter</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
 </dependency>
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-service-client</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
 </dependency>
 ```
 
@@ -151,12 +152,17 @@ transport only when native linkage fails and `aither.service.uri` is set;
 provider or request failures never trigger a transport switch. The auto-mode
 client owns and closes its embedded Runtime with the context.
 
-The embedded binaries in the published JAR support Windows x86_64 and Linux
-x86_64 with glibc 2.17 or newer. Linux aarch64 native libraries are built by
-the Package artifacts workflow as a downloadable bundle; embedding them in
-the JAR is a follow-up, so use `service` on Linux ARM64 for now. Use
-`service` on other platforms too. See `native/platforms.json` for the
-platform registry. JDK 24 and newer may
+The embedded binaries in the published JAR support:
+
+| Platform | Notes |
+| --- | --- |
+| Windows x86_64 | |
+| Linux x86_64 | glibc 2.17 or newer |
+| Linux aarch64 | glibc 2.17 or newer |
+| macOS arm64 | Apple Silicon, macOS 11 or newer |
+
+macOS Intel is not built. Use `service` on other platforms. See
+`native/platforms.json` for the platform registry. JDK 24 and newer may
 require this JVM option for the embedded JNI Runtime:
 
 ```text
@@ -222,9 +228,67 @@ try (AitherRuntime runtime = AitherRuntime.builder()
 ```
 
 Host handlers receive JSON-compatible argument maps and return JSON-compatible
-values. Throw `AitherTool.Failure(code, message)` to return a structured tool
-failure to the model. Other runtime failures return a typed `tool_failed`
-result; cancellation and timeout remain Runtime stream outcomes.
+values; returning `null` is a void tool result. Throw
+`AitherTool.Failure(code, message)` to return a structured tool failure to the
+model. Other runtime failures return a typed `tool_failed` result, and a
+result that is not JSON-serializable (for example an arbitrary object, a
+non-finite number, or a cyclic map) returns a structured
+`invalid_tool_result` failure instead of aborting the chat. Cancellation and
+timeout remain Runtime stream outcomes.
+
+The tool loop is bounded by `maxToolSteps(...)` (default 8, maximum
+65536) tool executions per chat and `maxToolResultBytes(...)` (default
+65536, maximum 16777216) bytes per tool result sent back to the
+provider. Set them on the builder for longer loops or larger results;
+longer results are truncated to the byte limit, and a chat that requests
+another tool after the step limit fails with `max_steps_exceeded` leading
+the exception message.
+Invalid values are rejected by the builder.
+
+For multi-step tool use, `runtime.runAgent(messages, options)` runs a
+bounded agent loop owned by the Runtime and returns a typed result instead of
+throwing for provider, tool, approval, budget, or deadline stops:
+
+```java
+import io.aither.sdk.runtime.AgentApprovalDecision;
+import io.aither.sdk.runtime.AgentRunOptions;
+import io.aither.sdk.runtime.AgentRunResult;
+import io.aither.sdk.runtime.AgentStopReason;
+import java.util.List;
+import java.util.Map;
+
+AgentRunResult result = runtime.runAgent(
+    List.of(ChatMessage.user("Check order order-42 and refund it if unpaid")),
+    AgentRunOptions.builder()
+        .maxSteps(6)
+        .maxToolCalls(10)
+        .maxTotalTokens(20000)
+        .maxDurationMillis(30000)
+        .approvalTools(List.of("refund_order"))
+        .approvalTimeoutMillis(15000)
+        .approvalHandler(request -> confirmWithUser(request)
+            ? AgentApprovalDecision.approve()
+            : AgentApprovalDecision.deny("not approved"))
+        .toolRetries(Map.of("get_order", 2))
+        .onEvent(event -> renderProgress(event))
+        .build());
+if (result.stopReason() == AgentStopReason.COMPLETED) {
+    System.out.println(result.response().message().content());
+} else {
+    System.out.println(result.stopReason() + " " + result.error().code());
+}
+```
+
+One step is one provider call. Tool calls in one assistant message run as a
+batch: approvals are decided before anything in the batch executes, host
+handlers run in parallel on daemon worker threads, and tool results reach
+the model in the original call order. A denied or timed-out approval, or a
+batch that does not fit `maxToolCalls`, executes nothing. `toolRetries`
+retries execution failures per tool; enable it only for idempotent tools.
+`runtime.agentStream(...)` exposes the same run as a pull-based stream of
+step events, and `aitheron.run(message, options)` /
+`aitheron.agentStream(...)` run the loop for a resident Aitheron, committing
+history only when the run completes.
 
 `runtime.chat(...)` is stateless: the host supplies any conversation history
 and no Aitheron is created. `runtime.chatStream(...)` offers the same stateless
@@ -382,6 +446,7 @@ import java.util.Map;
 
 try (AitherRuntime runtime = AitherRuntime.builder()
     .chatProvider("ollama", "llama3.2:latest")
+    .namedChatProvider("custom-provider", "ollama", "llama3.2:1b")
     .concurrency(4, 8, 4, 65536)
     .build()
     .start()) {
@@ -408,7 +473,8 @@ try (AitherRuntime runtime = AitherRuntime.builder()
 }
 ```
 
-The `provider` must name a provider registered in the Runtime before `start()`.
+The `provider` must name a chat provider declared with `namedChatProvider`
+on the builder; an unknown name fails Aitheron creation.
 Tools listed in `tools` must be registered and allowed at the Runtime level;
 the Aitheron can only use the intersection of its allowed tools and the globally
 allowed tools.
@@ -419,25 +485,119 @@ Aitheron's chat calls.
 ### Context budget
 
 An Aitheron can optionally declare a `contextBudget` (an integer token limit).
-The estimated token usage of the messages sent to the provider is accumulated
-across turns. Before sending a turn, the Runtime trims the oldest complete
-turns when usage exceeds the budget, always preserving the first system message
-and tool-call/tool-result pairs (it never cuts in the middle of a pair). Token
-usage is summed from the provider's `prompt_tokens`/`completion_tokens` when
-present, otherwise estimated from message size (roughly 1 token per 4 bytes).
+Before sending a turn, the Runtime counts the messages and trims the oldest
+ones when the count exceeds the budget, always preserving the first system
+message and tool-call/tool-result pairs (it never cuts in the middle of a
+pair). Token usage is accumulated across turns from the provider's
+`prompt_tokens`/`completion_tokens` when present, otherwise from the counted
+estimate.
+
+How tokens are counted is configurable with `TokenCounter`, per Aitheron or
+as a Runtime-level default (builder `tokenCounter(...)`). A counter is either
+the name of a counter registered in the Runtime, for example by a Lua
+extension wrapping a model tokenizer, or a fixed bytes-per-token ratio.
+Without a counter, the Runtime estimates roughly 1 token per 4 ASCII bytes
+and 1 token per non-ASCII character.
 
 ```java
 Aitheron budgetAgent = runtime.createAitheron(
     AitheronConfig.builder()
         .name("budget-agent")
         .instructions("You are a concise assistant.")
-        .contextBudget(100)
+        .contextBudget(32000)
+        .tokenCounter(TokenCounter.named("acme-tokenizer"))
+        // or TokenCounter.bytesPerToken(3.0)
         .build()
 );
 ```
 
-Read the current usage through `Aitheron.contextBudget()` (the configured limit).
-Omit `contextBudget()` to retain unlimited history.
+Read the configured limit through `Aitheron.contextBudget()`, the accumulated
+usage through `Aitheron.contextUsage()`, and the full snapshot, including
+recorded token counter failures, through `Aitheron.contextUsageSnapshot()`.
+Omit `contextBudget()` to retain unlimited history. See the
+[context budget guide](https://github.com/watashi-00/Aither/blob/main/docs/context-budget.md).
+
+### History compaction and long-term memory
+
+An Aitheron can opt in to history compaction with
+`AitheronCompactionConfig`: when a turn crosses the context budget, older
+turns are replaced by a summary block while the most recent turns stay
+verbatim. Declaring the policy enables it unless `enabled(false)` is set,
+and enabled compaction requires a `contextBudget`. Summarization is
+`PROVIDER` by default (the Aitheron's own chat provider, with a
+deterministic fallback), `DETERMINISTIC` for a local extractive summary
+with no provider call, or `OFF` to drop older turns without a summary.
+
+Long-term memory is declared with `AitheronMemoryConfig` and backed by the
+Runtime VectorStore. Enabled memory requires a stable `sessionId` (the
+memory namespace), a VectorStore with metadata filter support, and an
+embedding provider; missing prerequisites fail Aitheron creation. Memory
+is only ever written explicitly through `Aitheron.remember(text)`, which
+returns the deterministic document ID; chat turns are never remembered
+silently. With `WritePolicy.OFF`, writes are refused while retrieval of
+previously written facts still works. Relevant facts are retrieved before
+each turn, always inside the Aitheron's own namespace.
+
+```java
+Aitheron supportAgent = runtime.createAitheron(
+    AitheronConfig.builder()
+        .name("support-agent")
+        .instructions("You are a support agent.")
+        .sessionId("user-42")
+        .contextBudget(32000)
+        .compaction(AitheronCompactionConfig.builder()
+            .summarization(
+                AitheronCompactionConfig.Summarization.DETERMINISTIC)
+            .keepRecentTurns(4)
+            .build())
+        .memory(AitheronMemoryConfig.builder()
+            .writePolicy(AitheronMemoryConfig.WritePolicy.EXPLICIT)
+            .retrieveLimit(5)
+            .build())
+        .build()
+);
+
+String documentId = supportAgent.remember(
+    "The customer deploys on Friday afternoons");
+```
+
+The context usage snapshot also carries the normalized `compaction` and
+`memory` configuration (absent when not declared), `compaction_stats`,
+`memory_stats`, and the bounded `context_events` list. See the
+[context budget guide](https://github.com/watashi-00/Aither/blob/main/docs/context-budget.md).
+
+## Observability, usage, and cost
+
+Every completed provider call, tool call, retrieval, embedding, agent step,
+and agent run produces a structured `ObservabilityEvent` with trace and
+span correlation, duration, outcome, and provider-reported token usage.
+Payloads are redacted by default; prompt and tool content is never exported
+unless the host opts in. Register a listener or poll the bounded buffer:
+
+```java
+try (AitherRuntime runtime = AitherRuntime.builder()
+    .chatProvider("ollama", Map.of("model", "llama3.2:latest"))
+    .observability(ObservabilityConfig.builder()
+        .prices("USD", List.of(ObservabilityConfig.ModelPrice.of(
+            "ollama", "llama3.2:latest", 0, 0)))
+        .build())
+    .build()
+    .start()) {
+    Runnable unsubscribe = runtime.onEvent(exporter::send);
+    runtime.chat(List.of(ChatMessage.user("Hello")));
+    Map<String, Object> usage = runtime.usageSnapshot();
+    System.out.println(usage.get("totals"));
+}
+```
+
+The SDK drains the Runtime buffer after each synchronous operation and
+delivers events in emission order on the calling thread; a throwing listener
+never fails the operation. Without a listener,
+`pollObservabilityEvents()` returns the drained events and the
+bounded-buffer drop count. Cost is estimated only from the host price table
+and is absent, not zero, when no table priced the call. See the
+[observability guide](https://github.com/watashi-00/Aither/blob/main/docs/observability.md) for the event schema and
+an OpenTelemetry exporter example.
 
 ## Testing with the fake provider
 
@@ -943,10 +1103,11 @@ The SDK bundles **Windows x86_64** and **Linux x86_64 (glibc 2.17+)** native
 libraries. Linux builds use a Lua 5.5 shared library built against the same
 glibc baseline. Consumers need a supported JDK and operating system, but do
 not need to install Lua, OpenSSL, a C compiler, or separate Aither native
-libraries. One exception: the first-party PostgreSQL store depends on Lua
-packages (pgmoon, LuaSocket, and LuaSec/luaossl for TLS and SCRAM
-authentication) that are not bundled with the SDK artifacts, so using it
-today requires providing those packages in a Lua environment; see the
+libraries. The first-party PostgreSQL store works from this clean install:
+it speaks the PostgreSQL wire protocol itself in Lua over the bundled
+native transport, with TLS verification on by default when `ssl = true`
+(`ssl_verify = false` opts out) and SCRAM-SHA-256 and MD5 password
+authentication supported; see the
 [persistence guide](/docs/persistence). Examples are not packaged.
 The optional service client and Spring
 integration modules use the embedded bundle transitively through `aither-sdk`;
@@ -969,7 +1130,7 @@ and recreates selected generated build directories.
 
 The local Windows build produces the `aither-sdk`,
 `aither-service-client`, `aither-spring-boot-starter`, and `aither-spring-ai`
-JARs at version `0.5.0`. Only the core SDK JAR contains native Runtime assets;
+JARs at version `0.6.0`. Only the core SDK JAR contains native Runtime assets;
 the other artifacts depend on it without duplicating those assets. The release
 workflow combines the Windows and Linux native bundles in the core JAR.
 Examples and test fixtures stay outside the published JARs.
@@ -992,7 +1153,7 @@ mvn -f sdks/aither-java/build/pom.xml clean install
 
 The resulting core JAR includes the Linux `.so` files under
 `META-INF/aither/native/linux-x86_64`. The Linux native build should use a
-glibc 2.17-compatible environment; `.github/workflows/runtime.yaml` uses
+glibc 2.17-compatible environment; `.github/workflows/ci-runtime.yml` uses
 manylinux2014 to check that baseline. The Spring modules are built and
 installed alongside the SDK.
 

@@ -1,6 +1,7 @@
 ---
 title: "Retrieval"
 source: "docs/retrieval.md"
+description: "Retrieval augmented generation in Aither: embeddings, vector store contracts and indexing shared across the Java and JavaScript SDKs."
 ---
 
 M1 adds a host-supplied VectorStore contract so the Runtime can connect its
@@ -110,8 +111,7 @@ try (AitherRuntime runtime = AitherRuntime.builder()
 
 `ChatProviderConfig` uses the same builder style. `ChatOptions.builder().option(...)`
 configures provider-specific generation settings, while `Document.builder()`
-adds metadata without constructing a map. Existing map-based overloads remain
-available for compatibility and advanced integration.
+adds metadata without constructing a map.
 
 The built-in in-memory adapter is used by service tests and is the standalone
 service's default VectorStore. It is also available to embedded hosts as

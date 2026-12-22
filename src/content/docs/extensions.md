@@ -1,6 +1,7 @@
 ---
 title: "Lua extensions"
 source: "docs/extensions.md"
+description: "Lua extensions for the Aither runtime: trusted packages that add tools and behavior to the embedded LLM agent runtime."
 ---
 
 Aither Extensions are trusted Lua packages that can be loaded into a Runtime.
@@ -116,7 +117,6 @@ chat providers are registered as `ollama`, `openai`, and `anthropic`:
 
 ```lua
 local runtime = Aither.new({
-    debug = false,
     timeout = 30,
     chat_provider = "ollama",
     chat = {
@@ -126,8 +126,8 @@ local runtime = Aither.new({
 })
 ```
 
-Extensions that register providers, tools, or hooks must be loaded before
-`runtime:start()`:
+Extensions that register providers, tools, hooks, or token counters must
+be loaded before `runtime:start()`:
 
 ```lua
 return {
@@ -187,9 +187,11 @@ The extension access paths are:
 | Chat, embeddings, indexing, retrieval, Aitherons, and persistence | Call the corresponding documented Runtime methods on the Runtime object. |
 | Provider registration | Call `runtime:register_provider` during initialization, before `runtime:start()`. |
 | Tool registration | Call `runtime:register_tool` before start; the host must also allow the tool through `tools.allow`. |
+| Token counter registration | Call `runtime:register_token_counter` before start; the host selects the counter by name per Runtime or per Aitheron. |
 | Provider and tool hooks | Call `runtime:use_hook` before start. Hooks run only at their documented hook points; they are not general event listeners. |
 | Extension operations and declared capabilities | The host invokes them with `runtime:invoke_extension` or `runtime:invoke_extension_capability`. |
 | Chat and tool events | Consume events from a specific Lua chat stream or inspect `runtime:tool_events()`. Events are not broadcast to all extensions. |
+| Observability events | Register `runtime:use_event(callback)` during initialization, before start, or poll with `runtime:poll_events()` and read `runtime:usage_snapshot()`. Payloads are redacted unless the host opted in. |
 
 Extensions are trusted code in the Runtime's Lua state and are not sandboxed.
 Manifest `provides` declarations describe extension operations; they do not
@@ -227,13 +229,13 @@ runtime:register_tool({
 })
 ```
 
-The provider and tool registries, along with hook registration, freeze when
-`runtime:start()` completes. Registration afterward returns `registry_frozen`.
+The provider, tool, and token counter registries, along with hook
+registration, freeze when `runtime:start()` completes. Registration afterward returns `registry_frozen`.
 Registry names must match
 `^[a-z][a-z0-9_.%-]{0,63}$`.
 
-Extensions that do not register providers, tools, or hooks may also be loaded
-after the Runtime starts.
+Extensions that do not register providers, tools, hooks, or token counters
+may also be loaded after the Runtime starts.
 
 Registry errors use short codes:
 
@@ -250,7 +252,15 @@ Registry errors use short codes:
 When a chat provider requests a tool call, the Runtime executes registered and
 allowed tools, sends the tool result back to the provider, and repeats until
 the provider returns a normal response. Tool calls are limited by
-`max_tool_steps` (default 8) and `max_tool_result_bytes` (default 65536).
+`max_tool_steps` (default 8, maximum 65536) and `max_tool_result_bytes`
+(default 65536, maximum 16777216). Both are Runtime configuration options;
+the Java builder exposes them as `maxToolSteps(...)` and
+`maxToolResultBytes(...)`, and the JavaScript host configuration uses the
+same `max_tool_steps` and `max_tool_result_bytes` keys. An
+Aitheron tool policy is enforced at execution time, not only when tools are
+offered to the provider: a requested tool outside the policy returns a
+`tool_not_available` result without running its handler. A provider response
+with duplicate tool call ids is rejected before any handler runs.
 Providers return normalized calls on `response.message.tool_calls`, with each
 entry containing `id`, `name`, and an `arguments` object. Provider adapters map
 that representation to their native request format.
@@ -259,7 +269,6 @@ The host must allow a tool explicitly:
 
 ```lua
 local runtime = Aither.new({
-    debug = false,
     timeout = 30,
     tools = { allow = { "get_time" } }
 })
@@ -276,10 +285,17 @@ Lua tool handlers are trusted code running on the Runtime owner thread. The
 instruction and time limits guard against runaway Lua code; they are not a
 sandbox or a security boundary.
 
-Tool arguments and results are not added to debug logs or events. The Runtime
-exposes `tool_call_started` and `tool_call_finished` through
-`runtime:tool_events()`, chat streams, and scheduled Aitheron stream events.
-These events include only the tool-call ID, name, success flag, and duration.
+Tool arguments and results are not added to debug logs or events unless the
+host opted in to bounded observability payloads. The Runtime exposes
+`tool_call_started` and `tool_call_finished` through `runtime:tool_events()`,
+chat streams, and scheduled Aitheron stream events. These events include only
+the tool-call ID, name, success flag, and duration. Structured observability
+events (provider, tool, retrieval, embedding, agent step and run, retry, and
+hook failure spans with usage and host-priced cost) are available to an
+extension that registers `runtime:use_event` before start or polls
+`runtime:poll_events()`; see the [observability guide](https://github.com/watashi-00/Aither/blob/main/docs/observability.md).
+Metrics exposure built on those events belongs to the extension: the Runtime
+core does not serve metrics.
 The standalone service keeps its documented `delta`/`completed` SSE format and
 does not forward internal tool events.
 
@@ -369,7 +385,8 @@ standalone service API.
 
 `load_extension` takes the path to the extension's `manifest.lua` file, not
 just its containing directory. Load it before starting the Runtime when it
-registers providers, tools, or hooks. An extension that only adds operations
+registers providers, tools, hooks, or token counters. An extension that
+only adds operations
 can also be loaded after the Runtime starts:
 
 ```lua

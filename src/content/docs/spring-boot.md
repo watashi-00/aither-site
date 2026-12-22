@@ -1,6 +1,7 @@
 ---
 title: "Spring Boot starter"
 source: "sdks/aither-java/spring-boot-starter/README.md"
+description: "Aither Spring Boot starter: auto-configuration for the embeddable LLM runtime in Spring Boot applications, Java 17 or newer."
 ---
 
 `aither-spring-boot-starter` provides optional Spring Boot auto-configuration
@@ -14,8 +15,8 @@ Applications remain in control of their Spring dependency versions.
 | Dependency | Version | Scope |
 | --- | --- | --- |
 | Java | 17 or newer | Required |
-| `aither-sdk` | 0.5.0 | Required |
-| `aither-service-client` | 0.5.0 | Optional; required for `AitherClient` |
+| `aither-sdk` | 0.6.0 | Required |
+| `aither-service-client` | 0.6.0 | Optional; required for `AitherClient` |
 | Spring Boot | 4.2.0 | Optional |
 
 ## Dependencies
@@ -27,12 +28,12 @@ Add the starter and the optional service client when the application needs an
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-spring-boot-starter</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
 </dependency>
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-service-client</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
 </dependency>
 ```
 
@@ -56,8 +57,9 @@ never launches, stops, or invokes Docker for a standalone service.
 for integration modules; callers must not close it. It is empty when service
 transport is selected.
 
-Native binaries are currently bundled for Windows x86_64 and Linux x86_64
-using glibc 2.17 or newer. Use service transport on other platforms. JDK 24
+Native binaries are bundled for Windows x86_64, Linux x86_64 and aarch64
+using glibc 2.17 or newer, and macOS arm64. macOS Intel is not built. Use
+service transport on other platforms. JDK 24
 and newer may require the following JVM option for embedded JNI access:
 
 ```text
@@ -97,7 +99,7 @@ aither:
 `aither.chat.options.*`, `aither.embedding.options.*`,
 `aither.vector-store.options.*`, and `aither.session-store.options.*` pass
 provider or adapter-specific values through to the Java Runtime builder.
-`aither.timeout-seconds`, `aither.total-timeout-seconds`, and `aither.debug`
+`aither.timeout-seconds` and `aither.total-timeout-seconds`
 configure the embedded Runtime. Aitheron limits and concurrency settings map
 to the corresponding builder options and are validated before startup.
 

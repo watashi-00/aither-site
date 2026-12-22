@@ -1,6 +1,7 @@
 ---
 title: "Spring AI integration"
 source: "sdks/aither-java/spring-ai/README.md"
+description: "Aither Spring AI integration: ChatModel and EmbeddingModel adapters, plus how Aither compares as a Spring AI alternative in measured benchmarks."
 ---
 
 `aither-spring-ai` provides optional Spring AI `EmbeddingModel` and `ChatModel`
@@ -13,8 +14,8 @@ versions on applications.
 | Dependency | Version | Scope |
 | --- | --- | --- |
 | Java | 17 or newer | Required |
-| `aither-spring-boot-starter` | 0.5.0 | Required |
-| `aither-service-client` | 0.5.0 | Required by the module |
+| `aither-spring-boot-starter` | 0.6.0 | Required |
+| `aither-service-client` | 0.6.0 | Required by the module |
 | Spring Boot | 4.2.0 | Optional |
 | Spring AI | 2.1.0 | Optional |
 
@@ -27,7 +28,7 @@ API and retry artifacts alongside this module:
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-spring-ai</artifactId>
-    <version>0.5.0</version>
+    <version>0.6.0</version>
 </dependency>
 <dependency>
     <groupId>org.springframework.ai</groupId>

@@ -1,6 +1,7 @@
 ---
 title: "Runnable quickstarts"
 source: "examples/quickstart/README.md"
+description: "Runnable Aither quickstarts: complete local AI workspace apps in Java and TypeScript using the embeddable LLM runtime, no Python required."
 ---
 
 The quickstarts are complete local AI workspace applications, not isolated
@@ -42,9 +43,9 @@ npm run build
 Choose a backend:
 
 - [Java with Maven Central](https://github.com/watashi-00/Aither/blob/main/examples/quickstart/java/README.md), using
-  `io.github.watashi-00:aither-sdk:0.5.0`.
+  `io.github.watashi-00:aither-sdk:0.6.0`.
 - [JavaScript with npm](https://github.com/watashi-00/Aither/blob/main/examples/quickstart/javascript/README.md), using
-  `@aither-runtime/sdk-js@0.5.0`.
+  `@aither-runtime/sdk-js@0.6.0`.
 
 The Java and JavaScript SDK releases include native runtime binaries for
 Windows and Linux x86_64. Other operating systems and architectures are not

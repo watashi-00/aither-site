@@ -11,24 +11,42 @@ const REF = process.env.AITHER_REF || "main";
 const ROOT = path.resolve(import.meta.dirname, "..");
 
 const DOCS = [
-  ["quickstart", "examples/quickstart/README.md", "Runnable quickstarts"],
-  ["java-sdk", "sdks/aither-java/README.md", "Java SDK"],
-  ["js-sdk", "sdks/aither-js/README.md", "JavaScript / TypeScript SDK"],
-  ["spring-boot", "sdks/aither-java/spring-boot-starter/README.md", "Spring Boot starter"],
-  ["spring-ai", "sdks/aither-java/spring-ai/README.md", "Spring AI integration"],
-  ["providers", "docs/providers.md", "Providers and resilience"],
-  ["sdk-contract", "docs/sdk-contract.md", "SDK contract"],
-  ["testing", "docs/testing.md", "Testing, fake provider and replay"],
-  ["concurrency", "docs/concurrency.md", "Concurrency"],
-  ["persistence", "docs/persistence.md", "Persistence and retrieval stores"],
-  ["retrieval", "docs/retrieval.md", "Retrieval"],
-  ["extensions", "docs/extensions.md", "Lua extensions"],
-  ["service", "docs/service.md", "Service mode"],
-  ["native-transport", "docs/native-transport.md", "Native transport"],
-  ["performance", "docs/performance.md", "Performance"],
-  ["fuzzing", "docs/fuzzing.md", "Fuzzing"],
-  ["packages", "docs/packages-r2.md", "Package distribution (R2)"],
-  ["building", "docs/BUILDING.md", "Building from source"],
+  ["quickstart", "examples/quickstart/README.md", "Runnable quickstarts",
+    "Runnable Aither quickstarts: complete local AI workspace apps in Java and TypeScript using the embeddable LLM runtime, no Python required."],
+  ["java-sdk", "sdks/aither-java/README.md", "Java SDK",
+    "Aither Java SDK: an LLM SDK for Java without Python. Typed chat, streaming, embeddings, retrieval and resident agents embedded in your JVM process."],
+  ["js-sdk", "sdks/aither-js/README.md", "JavaScript / TypeScript SDK",
+    "Aither JavaScript and TypeScript SDK: embed an LLM agent runtime in Node.js with chat, streaming, embeddings, retrieval and Lua extensions."],
+  ["spring-boot", "sdks/aither-java/spring-boot-starter/README.md", "Spring Boot starter",
+    "Aither Spring Boot starter: auto-configuration for the embeddable LLM runtime in Spring Boot applications, Java 17 or newer."],
+  ["spring-ai", "sdks/aither-java/spring-ai/README.md", "Spring AI integration",
+    "Aither Spring AI integration: ChatModel and EmbeddingModel adapters, plus how Aither compares as a Spring AI alternative in measured benchmarks."],
+  ["providers", "docs/providers.md", "Providers and resilience",
+    "LLM providers in Aither: Ollama, OpenAI, OpenAI-compatible APIs and Anthropic, with retry, circuit breaker, rate limiting and fallback chains."],
+  ["sdk-contract", "docs/sdk-contract.md", "SDK contract",
+    "Aither SDK contract: public API surfaces, compatibility policy for the 0.x stage and the guarantees intended from 1.0."],
+  ["testing", "docs/testing.md", "Testing, fake provider and replay",
+    "Deterministic testing for LLM apps and agents: scriptable fake provider, record and replay of real conversations, and an eval harness, offline."],
+  ["concurrency", "docs/concurrency.md", "Concurrency",
+    "Concurrency in the Aither embeddable LLM runtime: many resident conversations in one process, worker pools, cancellation and overload behavior."],
+  ["persistence", "docs/persistence.md", "Persistence and retrieval stores",
+    "Persistence for LLM agents in Aither: conversation sessions and vector documents in PostgreSQL with pgvector, Qdrant or SQLite, with a built-in PostgreSQL client."],
+  ["retrieval", "docs/retrieval.md", "Retrieval",
+    "Retrieval augmented generation in Aither: embeddings, vector store contracts and indexing shared across the Java and JavaScript SDKs."],
+  ["extensions", "docs/extensions.md", "Lua extensions",
+    "Lua extensions for the Aither runtime: trusted packages that add tools and behavior to the embedded LLM agent runtime."],
+  ["service", "docs/service.md", "Service mode",
+    "Aither service mode: run the embeddable LLM runtime as a standalone HTTP service with the Docker image instead of embedding the SDK."],
+  ["native-transport", "docs/native-transport.md", "Native transport",
+    "Native transport in Aither: TCP and TLS, HTTP parsing and the in-process C shim behind the Java and TypeScript SDKs."],
+  ["performance", "docs/performance.md", "Performance",
+    "Aither performance measurements: memory per resident conversation, per-turn overhead and throughput, with conditions and limits stated."],
+  ["fuzzing", "docs/fuzzing.md", "Fuzzing",
+    "Fuzzing the Aither runtime: libFuzzer harnesses with AddressSanitizer and UndefinedBehaviorSanitizer over parsers that consume untrusted bytes."],
+  ["packages", "docs/packages-r2.md", "Package distribution (R2)",
+    "Aither package distribution: npm, Maven Central, Docker Hub and the public R2 mirror for pre-release builds."],
+  ["building", "docs/BUILDING.md", "Building from source",
+    "Building Aither from source: the Lua runtime, native C transport and language bindings for contributors."],
 ];
 
 const headers = {
@@ -75,7 +93,7 @@ function rewriteLinks(markdown, sourcePath) {
 async function fetchDocs() {
   const outDir = path.join(ROOT, "src/content/docs");
   await mkdir(outDir, { recursive: true });
-  for (const [slug, source, title] of DOCS) {
+  for (const [slug, source, title, description] of DOCS) {
     const raw = await getText(
       `https://raw.githubusercontent.com/${REPO}/${REF}/${source}`,
     );
@@ -84,6 +102,7 @@ async function fetchDocs() {
       "---",
       `title: ${JSON.stringify(title)}`,
       `source: ${JSON.stringify(source)}`,
+      `description: ${JSON.stringify(description)}`,
       "---",
       "",
     ].join("\n");

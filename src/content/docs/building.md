@@ -1,6 +1,7 @@
 ---
 title: "Building from source"
 source: "docs/BUILDING.md"
+description: "Building Aither from source: the Lua runtime, native C transport and language bindings for contributors."
 ---
 
 Build from source when developing the Lua Runtime, native C transport/C Shim,
@@ -11,11 +12,10 @@ artifacts.
 ## Platform builds
 
 `native/platforms.json` is the registry of native platform builds:
-`published` platforms ship in the npm/Maven packages (Linux x64, Windows
-x64), `packages` platforms are built only as downloadable artifacts by the
-Package artifacts workflow (Linux ARM64), and `planned` platforms have no
-build yet (macOS). New platform builds land in packages first; registry
-publication follows separately.
+`published` platforms ship in the npm/Maven packages (Linux x64, Linux
+ARM64, Windows x64, macOS arm64), `packages` platforms are built only as
+downloadable artifacts, `planned` platforms have no build yet, and
+`unsupported` platforms are deliberately not built (macOS Intel).
 
 ## Native Runtime prerequisites
 
@@ -86,6 +86,33 @@ export LUA_PATH="$PWD/src/?.lua;$PWD/src/?/init.lua;;"
 export LUA_CPATH="$PWD/build/native/lua/?.so;;"
 export LD_LIBRARY_PATH="$PWD/build/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 lua -e "local Aither = require('aither'); print('Aither loaded successfully')"
+```
+
+## Run individual Lua tests
+
+Lua tests import fixtures from `tests/` (for example
+`fixtures.lua.memory_vector_store`), so `LUA_PATH` needs both `src/` and
+`tests/`. With only `src/` on the path, three test files fail on missing
+fixture modules even though the code under test is fine. The suite runner
+(`scripts/run-lua-tests.sh`) sets the path itself; for a single file, set
+it explicitly. From the repository root, after building the native Runtime:
+
+Linux (Bash):
+
+```bash
+export LUA_PATH="$PWD/src/?.lua;$PWD/src/?/init.lua;$PWD/tests/?.lua;$PWD/tests/?/init.lua;;"
+export LUA_CPATH="$PWD/build/native/lua/?.so;;"
+export LD_LIBRARY_PATH="$PWD/build/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+lua tests/runtime/lua/retrieval/retrieval_test.lua
+```
+
+Windows (PowerShell):
+
+```powershell
+$env:PATH = "$PWD\build\native;$env:PATH"
+$env:LUA_PATH = ".\src\?.lua;.\src\?\init.lua;.\tests\?.lua;.\tests\?\init.lua;;"
+$env:LUA_CPATH = ".\build\native\lua\?.dll;;"
+lua tests\runtime\lua\retrieval\retrieval_test.lua
 ```
 
 ## Run the full test suite

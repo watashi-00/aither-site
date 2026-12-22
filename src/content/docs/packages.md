@@ -1,6 +1,7 @@
 ---
 title: "Package distribution (R2)"
 source: "docs/packages-r2.md"
+description: "Aither package distribution: npm, Maven Central, Docker Hub and the public R2 mirror for pre-release builds."
 ---
 
 Aither packages are mirrored to a public Cloudflare R2 bucket. npm and
@@ -13,8 +14,8 @@ published there.
 - Public base URL: https://packages.studiosync.com.br
 - Index: https://packages.studiosync.com.br/index.json
 - Object layout: `aither/<version>/<kind>/<file>`
-  (for example `aither/0.5.0/java/aither-service-client-0.5.0.jar`,
-  `aither/0.5.0/js/<tarball>`, `aither/0.5.0/native/linux-arm64/<bundle>`)
+  (for example `aither/0.6.0/java/aither-service-client-0.5.0.jar`,
+  `aither/0.6.0/js/<tarball>`)
 
 ## Trust model
 
@@ -29,12 +30,12 @@ While a Java version is not on Maven Central, download the JAR and POM from
 R2 and install them into the local Maven repository:
 
 ```bash
-base=https://packages.studiosync.com.br/aither/0.5.0/java
+base=https://packages.studiosync.com.br/aither/0.6.0/java
 curl -fsSLO "$base/aither-service-client-0.5.0.jar"
 curl -fsSLO "$base/aither-service-client-0.5.0.pom"
 mvn install:install-file \
-  -Dfile=aither-service-client-0.5.0.jar \
-  -DpomFile=aither-service-client-0.5.0.pom
+  -Dfile=aither-service-client-0.6.0.jar \
+  -DpomFile=aither-service-client-0.6.0.pom
 ```
 
 Then depend on that version as usual; Maven resolves it locally.
@@ -42,7 +43,7 @@ Then depend on that version as usual; Maven resolves it locally.
 ## Publishing to R2 (maintainers)
 
 The `Package artifacts` workflow uploads its artifacts (npm tarball, Java
-JARs/POMs, linux-arm64 native bundle) to R2 when these repository secrets
+JARs/POMs) to R2 when these repository secrets
 are configured; without them the upload job skips explicitly and the
 workflow still succeeds:
 

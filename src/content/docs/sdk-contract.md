@@ -1,6 +1,7 @@
 ---
 title: "SDK contract"
 source: "docs/sdk-contract.md"
+description: "Aither SDK contract: public API surfaces, compatibility policy for the 0.x stage and the guarantees intended from 1.0."
 ---
 
 This document defines Aither's public API surfaces and compatibility policy.
@@ -28,9 +29,12 @@ extension contract is in [extensions.md](/docs/extensions).
 | Capability | Lua Runtime | Native C Shim | Java typed API | JavaScript typed API | Extension access | Standalone HTTP |
 | --- | --- | --- | --- | --- | --- | --- |
 | Chat and streaming | Yes; pull-based | Generic Runtime dispatch | Yes; pull-based | Yes; async iterable | Uses documented Lua Runtime methods when the Runtime is running; no automatic event broadcast | Stateless text chat; JSON and SSE |
+| Agent loop | Yes; `run_agent` and pull-based `agent_stream`, per Aitheron or stateless | Generic Runtime dispatch | Yes; `runAgent`/`agentStream` and Aitheron `run`/`agentStream` | Yes; `runAgent`/`agentStream` and Aitheron `run`/`agentStream` | Uses documented Lua Runtime methods when the Runtime is running | Not exposed |
 | Embeddings and batches | Yes | Generic Runtime dispatch | Yes | Yes | Calls documented Runtime methods | Yes |
 | Indexing and retrieval | Yes, including chunking, metadata filters, and delete when the store supports it | Generic Runtime dispatch | Index, retrieve, and delete are typed; no chunking or metadata filter yet | Index (with chunking options), retrieve (with metadata filter), and delete | Calls documented Runtime methods | Index (with chunking options), retrieve (with metadata filter), and delete |
 | Aitherons and sessions | Aitherons plus an independent SessionStore | Generic Runtime dispatch | Resident Aitherons, typed SessionStore configuration, and session deletion | Typed Aitheron lifecycle and session operations | Calls documented Runtime methods | Not exposed |
+| Context budget token counting | Function, registered-name, or fixed-ratio counter, per Runtime or per Aitheron | Generic Runtime dispatch | Named or fixed-ratio `TokenCounter`, per Runtime or per Aitheron | Named or fixed-ratio `tokenCounter`, per Runtime or per Aitheron | Registers named counters before start | Not exposed |
+| History compaction and long-term memory | Yes; per-Aitheron `compaction` and `memory` config, `aitheron_remember`, accounting in the context usage snapshot | Generic Runtime dispatch | Yes; `AitheronCompactionConfig` and `AitheronMemoryConfig` on `AitheronConfig`, `Aitheron.remember`, accounting in `contextUsageSnapshot()` | Yes; `compaction` and `memory` on `AitheronConfiguration`, `remember`, accounting in `contextUsageSnapshot()` | Calls documented Runtime methods | Not exposed |
 | Persistence status | Pending and failed write status, plus retry | Generic Runtime dispatch | Typed status records and retry results | Typed status and retry operations | Calls documented Runtime methods | Status route; no retry route |
 | Extensions | Load, inspect capabilities, and invoke operations | Generic Runtime dispatch | Load and invoke operations | Load and invoke operations | Declared operations and capabilities are invocable through the Runtime | No extension invocation route |
 | Testing tooling | Fake provider, record/replay, and eval harness | Generic Runtime dispatch | `io.aither.sdk.testing.FakeProvider` configuration helper | `fakeProvider` / `replayProvider` configuration helpers | Uses documented Lua Runtime methods | Not exposed; the fake provider has no worker transport |
@@ -57,22 +61,31 @@ These are separate mechanisms, and availability differs by surface:
 | --- | --- | --- | --- | --- | --- |
 | Extension lifecycle | Not applicable | Not applicable | Not applicable | `initialize`, `start`, and `shutdown` callbacks | Not exposed |
 | Provider/tool hooks | `before_provider`, `after_provider`, `before_tool`, `after_tool` | Not in the typed API | Not in the typed API | Register hooks before Runtime start | Not exposed |
-| Chat stream | `delta`, optional tool-call events, and `completed` | `delta` and `completed` | `delta` and `completed` | An extension can use the Lua Runtime stream API; events are not broadcast to every extension | `delta` and `completed`; internal tool events are not forwarded |
-| Tool-call event inspection | `Runtime:tool_events()` and Lua stream/scheduled execution events | Not in the typed API | Not in the typed API | Available through the Runtime method and applicable Lua stream APIs | Not exposed |
-| Bounded lifecycle & operation events | `Runtime:use_event(callback)`, `Runtime:poll_events()`, `Runtime:event_count()` | Not in the typed API | Not in the typed API | Not exposed | Not exposed |
+| Chat stream | `delta`, `reasoning_delta`, optional tool-call events, and `completed` | `delta`, `reasoning_delta`, and `completed` | `delta`, `reasoning_delta`, and `completed` | An extension can use the Lua Runtime stream API; events are not broadcast to every extension | `delta` and `completed`; reasoning and internal tool events are not forwarded |
+| Agent stream | `step_started`, `step_completed`, tool-call events, `approval_requested`, `tool_calls_requested`, and terminal `completed` or `stopped` | Step, tool lifecycle, approval, and terminal events; host dispatch is internal | Step, tool lifecycle, approval, and terminal events; host dispatch is internal | An extension can use the Lua Runtime stream API; events are not broadcast to every extension | Not exposed |
+| Tool-call event inspection | `Runtime:tool_events()` and Lua stream/scheduled execution events | Through observability `tool` events | Through observability `tool` events | Available through the Runtime method and applicable Lua stream APIs | Not exposed |
+| Bounded observability events | `Runtime:use_event(callback)`, `Runtime:poll_events()`, `Runtime:usage_snapshot()` | `onEvent(handler)`, `pollObservabilityEvents()`, `usageSnapshot()` | `onEvent(handler)`, `pollObservabilityEvents()`, `usageSnapshot()` | Register `runtime:use_event` before start, or poll | Not exposed |
 
-Java and JavaScript currently type only `delta` and `completed` chat stream
-events. A Runtime event is not automatically a callback to extensions:
-extensions receive lifecycle callbacks, register hook callbacks, or consume
-events from a specific stream. See the [extension guide](/docs/extensions) for
-callback arguments, lifecycle constraints, and tool event contents.
+Java and JavaScript type `delta`, `reasoning_delta`, and `completed` chat stream events;
+observability events are a separate typed surface in both SDKs. A Runtime
+event is not automatically a callback to extensions: extensions receive
+lifecycle callbacks, register hook callbacks, register an observability
+callback before start, or consume events from a specific stream. See the
+[extension guide](/docs/extensions) for callback arguments and lifecycle
+constraints, and the [observability guide](https://github.com/watashi-00/Aither/blob/main/docs/observability.md) for the event
+schema.
 
-The bounded event drain emits provider, tool, retry, persistence, lifecycle,
-and hook failure events. Each event carries an operation, provider, model, duration, outcome,
-and optional error code and attempt number. Events never include prompts, tool
-arguments, credentials, or response content by default. The buffer is bounded
-(`events.max_events`, default 1024); overflow drops the oldest events and
-reports the drop count on the next drain.
+The bounded event drain emits provider, tool, retrieval, embedding, agent
+step, agent run, retry, and hook failure events with trace and span
+correlation, duration, outcome, provider-reported token usage, and cost
+estimated from a host-supplied price table. Events never include prompts,
+tool arguments, credentials, or response content unless the host opts in
+to bounded payloads. The buffer is bounded (`observability.max_events`,
+default 1024); overflow drops the oldest events and reports the drop count
+on the next drain. Both SDKs drain the buffer after each operation when a
+handler is registered, and a throwing handler never fails the operation.
+The standalone HTTP service does not expose events or usage snapshots, and
+its `/metrics` endpoint keeps only fixed HTTP counters.
 
 ## Data and operation semantics
 
@@ -81,15 +94,27 @@ reports the drop count on the next drain.
   providers independently. Provider-specific options are passed through to
   their providers; a `SessionStore` and `VectorStore` are independent
   capabilities. Java requires a stable `sessionId` when its `SessionStore` is
-  configured. Java's upcoming 0.5.0 builder adds `maxInstructionsPerCall` for
-  configuring the per-call Lua instruction budget. Option keys beginning with
-  `_aither_` are reserved for Runtime internals and rejected by the typed Java
-  option APIs.
+  configured. Java's upcoming 0.6.0 builder adds `maxInstructionsPerCall` for
+  configuring the per-call Lua instruction budget. Both SDKs expose the
+  tool-loop limits with the Runtime defaults and bounds: Java through
+  `maxToolSteps(...)` (default 8, maximum 65536) and
+  `maxToolResultBytes(...)` (default 65536, maximum 16777216), JavaScript
+  through the `max_tool_steps` and `max_tool_result_bytes` host
+  configuration keys. Option keys beginning with `_aither_` are reserved
+  for Runtime internals and rejected by the typed Java option APIs.
 - **Chat:** messages use `system`, `user`, `assistant`, or `tool` roles.
-  Content may be text or provider-supported structured content; provider
-  fields can pass through. The normalized response contains an assistant
-  message and model, with finish reason and usage when available. Stateless
-  chat uses only the history supplied for that request.
+  Content is a plain string or an array of provider-neutral typed parts
+  (`text`, `image`, `audio`, `reasoning`); structured JSON content is
+  only valid for tool results. Inline media is bounded at 5 MiB decoded
+  per part. Malformed, oversize, and provider-unsupported parts fail
+  with the structured codes `invalid_content`, `content_too_large`, and
+  `unsupported_content`. The normalized response contains an assistant
+  message and model, with finish reason and usage when available;
+  text-only responses keep plain string content, while reasoning
+  responses keep typed parts so provider state can round-trip tool
+  flows. Stateless chat uses only the history supplied for that request.
+  See the [provider guide](/docs/providers#multimodal-and-reasoning-content)
+  for the per-provider mapping.
 - **Structured output:** a chat request may set `response_format` with
   `type = "json_schema"` and a `schema`. The provider must declare
   `supports_structured_output`; otherwise the call fails before contacting
@@ -105,7 +130,10 @@ reports the drop count on the next drain.
   (`temperature`, `top_p`, `max_output_tokens`, `seed`, `stop`) is validated
   against each provider's declared support (`supported_chat_options`).
   Unsupported neutral options fail explicitly rather than being silently
-  ignored. Provider-specific options live under the `options` sub-table.
+  ignored. Provider-specific generation options live under the `options`
+  sub-table; options a provider declares in `top_level_options` (`think`,
+  `thinking`, `reasoning`, ...) stay at the top level of the call, in plain
+  chat and in the tool loop alike.
 - **Provider resilience:** chat and embedding configurations may declare
   ordered `fallbacks`, a per-provider `timeout` budget, and a `resilience`
   policy with bounded retry/jitter, a per-provider circuit breaker, and a
@@ -140,7 +168,67 @@ reports the drop count on the next drain.
 - **Aitherons:** the JavaScript SDK exposes the same explicit resident
   lifecycle operations as the Java Runtime API. A stable `sessionId` is
   required when a SessionStore is configured; destroying an Aitheron does not
-  delete its persisted session.
+  delete its persisted session. An Aitheron may select a named chat provider
+  declared in the Runtime `chat_providers` configuration (Java:
+  `namedChatProvider(name, configuration)`; JavaScript: the `chat_providers`
+  host configuration map); the name resolves to that instance at creation,
+  an unknown name fails creation, and an Aitheron without a name uses the
+  Runtime-level chat provider. See the
+  [provider guide](/docs/providers#named-chat-providers). Context budget token
+  counting is configurable per Runtime and per Aitheron; the Lua Runtime
+  accepts a counting function, a registered counter name, or a fixed
+  bytes-per-token ratio, and the SDKs expose the named and fixed-ratio
+  forms. An Aitheron may also declare history compaction (which
+  requires a context budget) and explicit long-term memory backed by
+  the Runtime VectorStore (which requires a stable `sessionId`, a
+  VectorStore with metadata filter support, and an embedding
+  provider); declaring either policy enables it unless explicitly
+  disabled. Memory is written only through the explicit `remember`
+  call, never silently from chat turns, and both policies report
+  configuration, statistics, and recent context events in the context
+  usage snapshot. See the [context budget guide](https://github.com/watashi-00/Aither/blob/main/docs/context-budget.md).
+- **Agent loop:** `Runtime:run_agent(messages, options)` and
+  `Runtime:aitheron_run_agent(id, message, options)` run a bounded
+  multi-step tool loop owned by the Runtime; `agent_stream` and
+  `aitheron_agent_stream` expose the same run as pull-based step
+  events. One step is one provider call (`max_steps`, default 8).
+  `max_tool_calls` bounds tool executions including retries and
+  defaults to the Runtime `max_tool_steps`; `max_duration_ms` caps the
+  run deadline without extending `total_timeout`; `max_total_tokens`
+  bounds summed provider-reported usage and fails explicitly when a
+  provider does not report usage. Every run ends in a typed stop
+  reason (`completed`, `max_steps`, `approval_denied`,
+  `tool_budget_exhausted`, `token_budget_exhausted`,
+  `deadline_exceeded`, or `provider_error`) with a structured result
+  carrying step and tool counts, the transcript, summed usage, and an
+  error code and message when the run did not complete; invalid policy
+  still raises before the first provider call. All tool calls in one
+  assistant message form one batch: approval (`approval.tools`, with
+  `approval.timeout_ms`) is decided for the whole batch before
+  anything executes, a denied or late approval executes nothing in
+  the batch, host tools are dispatched together as one
+  `tool_calls_requested` event so the host can run them in parallel,
+  and tool result messages append in the original call order
+  regardless of completion order. A batch that does not fit the
+  remaining tool budget executes nothing. Tool execution failures
+  return to the model as structured errors and may retry within the
+  per-tool `tool_retries` budget (default 0; enable only for
+  idempotent tools); invalid arguments and unavailable tools are never
+  retried. The synchronous form executes Lua tools and takes an
+  `approval.handler` callback; host tools require the stream form and
+  `submit_tool_result`, approvals use `submit_tool_approval`, matching
+  chat. An Aitheron run commits its history turn only when it
+  completes; a stopped run leaves resident history untouched, records
+  context usage, and returns the partial transcript in the result.
+  Java (`runAgent`/`agentStream`, Aitheron `run`/`agentStream`) and
+  JavaScript (`runAgent`/`agentStream`, Aitheron `run`/`agentStream`)
+  expose the same policy, stop reasons, batch ordering, approval, and
+  retry semantics; host handlers execute in parallel within a batch and
+  approval handlers are bounded by the approval timeout, with
+  exceptions and timeouts denying the tool. The standalone HTTP
+  service and scheduled executions do not expose agent runs. See the
+  [concurrency guide](/docs/concurrency) for batch, deadline,
+  cancellation, and overhead semantics.
 - **Extensions:** manifests declare an `aither_api` range. The Runtime can
   load one or more trusted Lua extensions, report declared capabilities, and
   invoke named operations or capability operations. The extension contract
@@ -158,8 +246,10 @@ See the [Java SDK guide](/docs/java-sdk),
   separately from deleting a persistent session. With a SessionStore, the
   host supplies a stable `session_id`; destroying the resident Aitheron does
   not delete that session, and deleting an active session is rejected.
-- A chat stream produces `delta` events followed by a `completed` event with
-  the normalized response. Lua and Java expose pull-based streams; Java's
+- A chat stream produces `delta` events (and distinct `reasoning_delta`
+  events when the provider streams reasoning) followed by a `completed`
+  event with the normalized response. Reasoning deltas are never
+  user-visible text. Lua and Java expose pull-based streams; Java's
   `ChatStream` implements the `ChatEventStream` abstraction. Reads can block.
   Closing a stream requests cancellation and discards an incomplete
   Aitheron turn. Prompt cancellation depends on the active provider transport
@@ -273,8 +363,12 @@ opt-in and require the Runtime to be started with concurrency configured
     the Runtime stops anyway, cancelling remaining in-flight work.
 
   Every accepted execution receives exactly one terminal result
-  (`SUCCEEDED`, `FAILED`, `TIMED_OUT`, or `CANCELLED`). Cleanup is idempotent:
-  stopping an already-stopped Runtime is a no-op.
+  (`SUCCEEDED`, `FAILED`, `TIMED_OUT`, or `CANCELLED`). In the Lua
+  Runtime, terminal stream and completion events produced during
+  shutdown are delivered to the host event drain (`poll_events()` /
+  `use_event`), and async outcomes stay available through
+  `poll_async_tools()`. Cleanup is idempotent: stopping an
+  already-stopped Runtime is a no-op.
 - **Not HTTP-exposed:** async tool and storage operations are embedded-Runtime
   only; the standalone HTTP service does not expose them.
 

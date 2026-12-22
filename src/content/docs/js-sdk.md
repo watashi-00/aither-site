@@ -1,6 +1,7 @@
 ---
 title: "JavaScript / TypeScript SDK"
 source: "sdks/aither-js/README.md"
+description: "Aither JavaScript and TypeScript SDK: embed an LLM agent runtime in Node.js with chat, streaming, embeddings, retrieval and Lua extensions."
 ---
 
 The JavaScript SDK embeds the Aither Runtime in a Node-API native addon and
@@ -12,14 +13,18 @@ runtime implementation. The public npm package is
 
 ## Package layout
 
-The npm distribution consists of three packages:
+The npm distribution consists of five packages:
 
 - `@aither-runtime/sdk-js`: shared JavaScript API, TypeScript declarations,
   Node-API bridge, and Lua Runtime sources.
 - `@aither-runtime/sdk-js-linux-x64`: Linux x64 native binaries, Lua native
   modules, and required OpenSSL runtime libraries.
+- `@aither-runtime/sdk-js-linux-arm64`: Linux ARM64 native binaries, Lua
+  native modules, and required OpenSSL runtime libraries.
 - `@aither-runtime/sdk-js-win32-x64`: Windows x64 native binaries, Lua native
   modules, and required OpenSSL runtime libraries.
+- `@aither-runtime/sdk-js-darwin-arm64`: macOS arm64 native binaries, Lua
+  native modules, and required OpenSSL runtime libraries.
 
 The main package declares the platform packages as optional dependencies.
 npm automatically selects the package matching the current operating system
@@ -47,18 +52,23 @@ Install the main package from npm:
 npm install @aither-runtime/sdk-js
 ```
 
-The main package declares the Linux x64 and Windows x64 native packages as
-optional dependencies. npm automatically installs the matching package for
-the current operating system and architecture. Applications do not need to
+The main package declares the four platform native packages as optional
+dependencies. npm automatically installs the matching package for the
+current operating system and architecture. Applications do not need to
 install the platform package manually.
 
-The Linux x64 prebuild is built and tested on Ubuntu 22.04. Linux ARM64 native
-bundles are built by the Package artifacts workflow as downloadable artifacts,
-but are not yet included in the published npm packages. The loader can resolve
-`prebuilds/linux-arm64` when that bundle is present. Other platforms,
-including macOS, are not supported yet and fail at load time with an explicit
-error naming the platform. See `native/platforms.json` for the platform
-registry.
+Supported platforms:
+
+| Platform | Package | Notes |
+| --- | --- | --- |
+| Linux x64 | `sdk-js-linux-x64` | Built and tested on Ubuntu 22.04 |
+| Linux ARM64 | `sdk-js-linux-arm64` | Built and tested on Ubuntu 22.04 ARM |
+| Windows x64 | `sdk-js-win32-x64` | Built and tested on Windows 2022 |
+| macOS arm64 | `sdk-js-darwin-arm64` | Apple Silicon, macOS 11 or newer |
+
+macOS Intel is not built. Other platforms fail at load time with an
+explicit error naming the platform. See `native/platforms.json` for the
+platform registry.
 
 The package is ESM-only; CommonJS `require()` is not supported. Consumers need
 Node.js 22 or newer (or Bun / Deno 2.x), but do not need to install Lua,
@@ -70,7 +80,7 @@ provider available to the host.
 
 ## Quickstart
 
-Prerequisites: Node.js 22+, Windows or Linux x86_64, and a model provider.
+Prerequisites: Node.js 22+, a supported platform from the table above, and a model provider.
 For a fully local first run, install [Ollama](https://ollama.com), then:
 
 ```bash
@@ -122,11 +132,11 @@ and retrieval additionally need an embedding model, e.g.
 | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | `createRuntime(...)`                                                                                                       | Creates an `AitherRuntime` using the default Node-API adapter, or an injected adapter. |
 | `AitherRuntime`                                                                                                            | Manages lifecycle, capabilities, Aitherons, and persistence operations.                |
-| `Aitheron`                                                                                                                 | Resident conversation handle with chat, streaming, history clear, and close methods.   |
+| `Aitheron`                                                                                                                 | Resident conversation handle with chat, streaming, explicit memory writes, history clear, and close methods.   |
 | `ChatStream`                                                                                                               | Async iterator for incremental chat events.                                            |
 | `AitherError`                                                                                                              | Normalized provider/native-operation error with a `code` property.                     |
 | `NapiAdapter`                                                                                                              | Default adapter that connects JavaScript to the native Shim.                           |
-| `AitheronConfiguration`, `PersistenceStatus`, `ChatMessage`, `ChatResponse`, `Embedding`, `Document`, `VectorSearchResult` | TypeScript contracts for inputs and results.                                           |
+| `AitheronConfiguration`, `AitheronCompactionConfiguration`, `AitheronMemoryConfiguration`, `ContextUsageSnapshot`, `ObservabilityConfiguration`, `ObservabilityEvent`, `UsageSnapshot`, `PersistenceStatus`, `ChatMessage`, `ChatResponse`, `Embedding`, `Document`, `VectorSearchResult` | TypeScript contracts for inputs and results.                                           |
 
 The `AitherRuntime` methods are grouped by capability:
 
@@ -139,11 +149,13 @@ The `AitherRuntime` methods are grouped by capability:
 | Persistence | `persistenceStatus()` and `retryPersistence(options)`                                          |
 | Aitherons   | `createAitheron(configuration)` and `deleteAitheronSession(sessionId)`                         |
 | Extensions  | `loadExtension(...)`, `loadExtensions(...)`, `extensionCapabilities()`, and invocation methods |
+| Observability | `onEvent(handler)`, `pollObservabilityEvents()`, and `usageSnapshot()` |
 
 `RuntimeHostConfiguration` accepts independent `chat`, `embedding`,
 `vector_store`, and `session_store` provider configurations, plus Runtime
-options such as `timeout`, `total_timeout`, `concurrency`, and
-`limits.max_memory_bytes` and `limits.max_instructions_per_call`. The host
+options such as `timeout`, `total_timeout`, `concurrency`,
+`limits.max_memory_bytes`, `limits.max_instructions_per_call`,
+`max_tool_steps`, and `max_tool_result_bytes`. The host
 selects the provider and model; the SDK does not bundle model weights or start
 a model server. See the
 [public API and SDK contract](https://github.com/watashi-00/Aither/blob/main/docs/sdk-contract.md)
@@ -241,10 +253,61 @@ const response = await runtime.chat([
 ]);
 ```
 
-Host handlers return JSON-compatible values. Throw an object or `Error` with
-`code` and `message` to return a structured tool failure to the model.
+Host handlers return JSON-compatible values; returning `undefined` is a void
+tool result. Throw an object or `Error` with `code` and `message` to return a
+structured tool failure to the model. A result that is not JSON-serializable
+(for example a `BigInt`, a function, or a circular object) also becomes a
+structured `invalid_tool_result` failure instead of aborting the chat.
 `runtime.chatStream(...)` dispatches the same registered handlers while keeping
-the public stream events as `delta` and `completed`.
+the public stream events as `delta`, `reasoning_delta`, and `completed`.
+
+The tool loop is bounded by `max_tool_steps` (default 8, maximum 65536)
+tool executions per chat and `max_tool_result_bytes` (default 65536,
+maximum 16777216) bytes per tool result sent back to the provider. Set
+them in the host configuration for longer loops or larger results;
+longer results are truncated to the byte limit, and a chat that requests
+another tool after the step limit fails with `max_steps_exceeded` as the
+`AitherError` code.
+Invalid values are rejected by `createRuntime`.
+
+For multi-step tool use, `runtime.runAgent(messages, options)` runs a bounded
+agent loop owned by the Runtime and resolves with a typed result instead of
+throwing for provider, tool, approval, budget, or deadline stops:
+
+```js
+const result = await runtime.runAgent(
+  [{ role: "user", content: "Check order order-42 and refund it if unpaid" }],
+  {
+    maxSteps: 6,
+    maxToolCalls: 10,
+    maxTotalTokens: 20000,
+    maxDurationMs: 30000,
+    approval: {
+      tools: ["refund_order"],
+      timeoutMs: 15000,
+      handler: async ({ name, arguments: args }) =>
+        confirmWithUser(name, args),
+    },
+    toolRetries: { get_order: 2 },
+    onEvent: (event) => renderProgress(event),
+  },
+);
+if (result.stopReason === "completed") {
+  console.log(result.response.message.content);
+} else {
+  console.log(result.stopReason, result.error.code, result.error.message);
+}
+```
+
+One step is one provider call. Tool calls in one assistant message run as a
+batch: approvals are decided before anything in the batch executes, host
+handlers run in parallel, and tool results reach the model in the original
+call order. A denied or timed-out approval, or a batch that does not fit
+`maxToolCalls`, executes nothing. `toolRetries` retries execution failures
+per tool; enable it only for idempotent tools. `runtime.agentStream(...)`
+exposes the same run as an async iterable of step events, and
+`aitheron.run(message, options)` / `aitheron.agentStream(...)` run the loop
+for a resident Aitheron, committing history only when the run completes.
 
 Enable `aitherons_enabled` to create resident conversations. When a
 `session_store` is configured, supply a stable `sessionId`; closing the
@@ -286,6 +349,9 @@ Aitherons different providers, provider options, or allowed tool subsets:
 const runtime = await createRuntime(
   {
     chat: { provider: "ollama", model: "llama3.2:latest" },
+    chat_providers: {
+      "custom-provider": { provider: "ollama", model: "llama3.2:1b" },
+    },
     aitherons_enabled: true,
   },
   {
@@ -318,7 +384,8 @@ const restrictedAgent = await runtime.createAitheron({
 });
 ```
 
-The `provider` must name a provider registered in the Runtime. Tools listed in
+The `provider` must name a chat provider declared in `chat_providers`; an
+unknown name fails Aitheron creation. Tools listed in
 `tools` must be registered and allowed at the Runtime level; the Aitheron can
 only use the intersection of its allowed tools and the globally allowed tools.
 
@@ -328,23 +395,74 @@ Aitheron's chat calls.
 ### Context budget
 
 An Aitheron can optionally declare a `contextBudget` (an integer token limit).
-The estimated token usage of the messages sent to the provider is accumulated
-across turns. Before sending a turn, the Runtime trims the oldest complete
-turns when usage exceeds the budget, always preserving the first system message
-and tool-call/tool-result pairs (it never cuts in the middle of a pair). Token
-usage is summed from the provider's `prompt_tokens`/`completion_tokens` when
-present, otherwise estimated from message size (roughly 1 token per 4 bytes).
+Before sending a turn, the Runtime counts the messages and trims the oldest
+ones when the count exceeds the budget, always preserving the first system
+message and tool-call/tool-result pairs (it never cuts in the middle of a
+pair). Token usage is accumulated across turns from the provider's
+`prompt_tokens`/`completion_tokens` when present, otherwise from the counted
+estimate.
+
+How tokens are counted is configurable with `tokenCounter`, per Aitheron or
+as a Runtime-level default (`token_counter` in the host configuration). A
+counter is either the name of a counter registered in the Runtime, for
+example by a Lua extension wrapping a model tokenizer, or a fixed
+bytes-per-token ratio. Without a counter, the Runtime estimates roughly
+1 token per 4 ASCII bytes and 1 token per non-ASCII character.
 
 ```js
 const budgetAgent = await runtime.createAitheron({
   name: "budget-agent",
   instructions: "You are a concise assistant.",
-  contextBudget: 100,
+  contextBudget: 32000,
+  tokenCounter: "acme-tokenizer", // or { bytesPerToken: 3 }
 });
 ```
 
-Read the current limit through `aitheron.contextBudget`. Omit `contextBudget`
-to retain unlimited history.
+Read the current limit through `aitheron.contextBudget`, the accumulated
+usage through `aitheron.contextUsage()`, and the full snapshot, including
+recorded token counter failures, through `aitheron.contextUsageSnapshot()`.
+Omit `contextBudget` to retain unlimited history. See the
+[context budget guide](https://github.com/watashi-00/Aither/blob/main/docs/context-budget.md).
+
+### History compaction and long-term memory
+
+An Aitheron can opt in to history compaction with the `compaction` field:
+when a turn crosses the context budget, older turns are replaced by a
+summary block while the most recent turns stay verbatim. Declaring the
+policy enables it unless `enabled: false` is set, and enabled compaction
+requires a `contextBudget`. Summarization is `"provider"` by default (the
+Aitheron's own chat provider, with a deterministic fallback),
+`"deterministic"` for a local extractive summary with no provider call,
+or `"off"` to drop older turns without a summary.
+
+Long-term memory is declared with the `memory` field and backed by the
+Runtime VectorStore. Enabled memory requires a stable `sessionId` (the
+memory namespace), a VectorStore with metadata filter support, and an
+embedding provider; missing prerequisites fail Aitheron creation. Memory
+is only ever written explicitly through `aitheron.remember(text)`, which
+resolves to the deterministic document ID; chat turns are never
+remembered silently. With `writePolicy: "off"`, writes are refused while
+retrieval of previously written facts still works. Relevant facts are
+retrieved before each turn, always inside the Aitheron's own namespace.
+
+```js
+const supportAgent = await runtime.createAitheron({
+  name: "support-agent",
+  instructions: "You are a support agent.",
+  sessionId: "user-42",
+  contextBudget: 32000,
+  compaction: { summarization: "deterministic", keepRecentTurns: 4 },
+  memory: { writePolicy: "explicit", retrieveLimit: 5 },
+});
+
+const documentId = await supportAgent.remember(
+  "The customer deploys on Friday afternoons");
+```
+
+The context usage snapshot also carries the normalized `compaction` and
+`memory` configuration (absent when not declared), `compaction_stats`,
+`memory_stats`, and the bounded `context_events` list. See the
+[context budget guide](https://github.com/watashi-00/Aither/blob/main/docs/context-budget.md).
 
 `embedMany(inputs)` returns embeddings in input order. It uses a provider's
 batch operation when available and otherwise embeds each input sequentially.
@@ -386,8 +504,11 @@ ordering rather than comparing score values across providers.
 ## Streaming chat
 
 `chatStream(messages, options, { signal })` returns an async iterator. It
-produces `delta` events and then a `completed` event containing the normalized
-response. An `AbortSignal`, stream cancellation, early iterator exit, or
+produces `delta` events (and distinct `reasoning_delta` events when the
+provider streams reasoning, never rendered as visible text) and then a
+`completed` event containing the normalized response. Message content may
+be a plain string or typed `ContentPart[]` (text, image, audio, reasoning);
+`contentParts(message)` and `textContent(message)` read either form. An `AbortSignal`, stream cancellation, early iterator exit, or
 Runtime shutdown requests cancellation and releases stream resources:
 
 Use this inside the `try` block of a started Runtime, before closing it:
@@ -403,7 +524,7 @@ const stream = await runtime.chatStream(
 for await (const event of stream) {
   if (event.type === "delta") {
     process.stdout.write(event.content);
-  } else {
+  } else if (event.type === "completed") {
     console.log(`\nModel: ${event.response.model}`);
   }
 }
@@ -567,6 +688,47 @@ operation is still pending. Complete storage operations with
 See the [public API and SDK contract](/docs/sdk-contract) for the
 cross-language async contract.
 
+## Observability, usage, and cost
+
+Every completed provider call, tool call, retrieval, embedding, agent step,
+and agent run produces a structured event with trace and span correlation,
+duration, outcome, and provider-reported token usage. Payloads are redacted
+by default; prompt and tool content is never exported unless the host opts
+in. Register a handler at creation or later, or poll the bounded buffer:
+
+```js
+const runtime = await createRuntime({
+  chat: { provider: "ollama", model: "llama3.2:latest" },
+  observability: {
+    max_events: 1024,
+    prices: {
+      currency: "USD",
+      models: [{
+        provider: "ollama",
+        model: "llama3.2:latest",
+        prompt_per_million: 0,
+        completion_per_million: 0
+      }]
+    }
+  }
+}, {
+  onEvent: (event) => exporter.send(event)
+});
+await runtime.start();
+await runtime.chat([{ role: "user", content: "Hello" }]);
+const usage = await runtime.usageSnapshot();
+console.log(usage.totals.total_tokens, usage.totals.cost);
+```
+
+The SDK drains the Runtime buffer after each operation and delivers events
+in emission order; a throwing handler never fails the operation. Without a
+handler, `pollObservabilityEvents()` returns `{ events, dropped }`, where
+`dropped` counts bounded-buffer overflow since the last drain. Cost is
+estimated only from the host price table and is absent, not zero, when no
+table priced the call. See the
+[observability guide](https://github.com/watashi-00/Aither/blob/main/docs/observability.md) for the event schema and
+an OpenTelemetry exporter example.
+
 ## Lifecycle and errors
 
 `AitherRuntime.create(configuration, { adapter })` creates a Runtime with a
@@ -605,11 +767,15 @@ x86_64, using the same Node-API addon. On Windows, the addon delay-loads
 newer is required to build the addon; CI validates Node.js 22/24, Bun, and
 Deno 2.x.
 
-The npm distribution consists of three packages:
+The npm distribution consists of five packages:
 
 - `@aither-runtime/sdk-js`: shared JavaScript and TypeScript API, bridge,
   and Lua runtime sources.
 - `@aither-runtime/sdk-js-linux-x64`: Linux x64 native binaries and Lua
+  native modules.
+- `@aither-runtime/sdk-js-linux-arm64`: Linux ARM64 native binaries and Lua
+  native modules.
+- `@aither-runtime/sdk-js-darwin-arm64`: macOS arm64 native binaries and Lua
   native modules.
 - `@aither-runtime/sdk-js-win32-x64`: Windows x64 native binaries and Lua
   native modules.

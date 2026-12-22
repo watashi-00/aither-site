@@ -1,6 +1,7 @@
 ---
 title: "Providers and resilience"
 source: "docs/providers.md"
+description: "LLM providers in Aither: Ollama, OpenAI, OpenAI-compatible APIs and Anthropic, with retry, circuit breaker, rate limiting and fallback chains."
 ---
 
 Aither separates provider configuration from the host-facing SDK. The host
@@ -40,10 +41,78 @@ Each provider declares which neutral options it supports via
 support fails explicitly with `Unsupported chat option: <name>` rather than
 being silently ignored.
 
-Provider-specific options continue to live under the `options` sub-table (each
+Provider-specific generation options live under the `options` sub-table (each
 provider's `GENERATION_OPTIONS`). For example, Ollama generation options such as
 `num_ctx`, `top_k`, and `repeat_penalty` are passed as
-`{ options = { num_ctx = 4096 } }`.
+`{ options = { num_ctx = 4096 } }`. Options that are payload fields rather
+than generation options are declared by each provider in `top_level_options`
+and stay at the top level of the call in plain chat, streaming, and the tool
+loop alike: Ollama `think`, `keep_alive`, and `format`; Anthropic `thinking`
+and `max_tokens`; OpenAI `reasoning`, `parallel_tool_calls`, and
+`tool_choice`; OpenAI-compatible `reasoning_effort`, `max_tokens`,
+`parallel_tool_calls`, and `tool_choice`. Pass them at the top level
+(`{ think = true }`); the nested form (`{ options = { thinking = ... } }`)
+is hoisted to the same place. Custom providers declare their own
+`top_level_options` the same way.
+
+## Multimodal and reasoning content
+
+Chat message `content` is either a plain string (the original text-only
+form, unchanged) or an array of provider-neutral typed parts:
+
+```lua
+{ role = "user", content = {
+    { type = "text", text = "What is in this image?" },
+    { type = "image", media_type = "image/png", data = "<base64>" }
+} }
+```
+
+| Part | Fields | Roles |
+| --- | --- | --- |
+| `text` | `text` | any |
+| `image` | `media_type` + base64 `data`, or https `url` | user |
+| `audio` | `media_type` + base64 `data` | user |
+| `reasoning` | `text?`, `provider?`, `provider_state?` | assistant |
+
+Inline media is at most 5 MiB decoded per part and 32 parts per
+message. Malformed parts fail with `invalid_content`, oversize media
+with `content_too_large`, and a part a provider cannot represent with
+`unsupported_content`; all three are structured errors whose kind is the
+stable code, raised before or instead of silently dropping content.
+Each bundled provider declares `supported_content_types`; a fallback
+chain exposes the intersection, like tools and neutral options. Custom
+Lua providers that declare nothing keep validating for themselves.
+
+| Provider | Image | Audio | Reasoning |
+| --- | --- | --- | --- |
+| OpenAI (Responses) | inline data URL or https URL | no | reasoning items; `provider_state` carries `id` and `encrypted_content`, requested via `include` when the `reasoning` option is set or state is replayed |
+| Anthropic | base64 or https URL source | no | thinking and redacted-thinking blocks; `provider_state` carries `signature` or `redacted_data`; enable with the `thinking` option |
+| Ollama | inline base64 only | no | `thinking` text; enable with the `think` provider option |
+| OpenAI-compatible | `image_url` (data URL or https) | `input_audio` for wav/mp3 | `reasoning_content` text |
+| Fake | yes | yes | scripted `reasoning` / `reasoning_deltas` / `provider_state` |
+
+Reasoning is never user-visible text. A response carrying reasoning
+keeps typed part content (text-only responses stay plain strings),
+streaming reasoning arrives as distinct `reasoning_delta` events, and
+reasoning parts stay in the transcript so tool flows can continue:
+`provider_state` is opaque, bounded, JSON-compatible state issued by one
+provider and replayed only to that same provider. Replaying it to a
+different provider fails with `unsupported_content`. Session history
+persists typed parts as JSON, so persisted reasoning and media survive
+Aitheron recreation; histories written before typed content (plain
+strings) load unchanged.
+
+Reasoning text, provider state, and inline media data are excluded
+from observability event payloads even when payload capture is opted
+in, and from recorded fixtures (see [testing](/docs/testing)). They are
+also excluded from compaction summaries and memory queries. The
+standalone HTTP service stays text-only: it rejects multimodal input
+and strips reasoning from its responses and SSE stream.
+
+Java hosts build parts with `ContentPart` factories and read them with
+`ChatMessage.parts()` / `textContent()`; JavaScript hosts use the
+`ContentPart` type plus `contentParts()` / `textContent()` helpers.
+Both SDKs expose `reasoning_delta` stream events.
 
 ## Provider resilience
 
@@ -145,6 +214,84 @@ the configured retry fields for that call:
 | `retry_max_delay` | number | 30 | Maximum delay in seconds |
 | `retry_jitter` | number | 0 | Symmetric jitter ratio from 0 to 1 |
 
+## Named chat providers
+
+The `chat` configuration is the Runtime-level default chat provider. A
+Runtime may also declare additional named chat providers under
+`chat_providers`, keyed by a host-selected name. Each entry is a complete
+chat provider configuration with the same shape as `chat`, including
+`resilience`, ordered `fallbacks`, a per-provider `timeout`, `module_path`
+custom providers, and `record`. Named providers are instantiated through
+the same provider factory as the default, so their retry, circuit-breaker,
+rate-limit, and fallback behavior is the mechanism described above, with
+state kept per declared provider.
+
+```lua
+local runtime = HostBootstrap({
+    timeout = 30,
+    total_timeout = 60,
+    aitherons_enabled = true,
+    chat = {
+        provider = "ollama",
+        model = "llama3.2:latest"
+    },
+    chat_providers = {
+        fast = {
+            provider = "ollama",
+            model = "llama3.2:1b"
+        },
+        smart = {
+            provider = "openai",
+            model = "primary-model",
+            api_key = os.getenv("OPENAI_API_KEY"),
+            fallbacks = {
+                { provider = "ollama", model = "fallback-model" }
+            }
+        }
+    }
+})
+runtime:start()
+
+local agent = runtime:create_aitheron({
+    name = "reviewer",
+    instructions = "Review carefully.",
+    provider = "smart"
+})
+```
+
+Semantics:
+
+- An Aitheron selects a named provider through its `provider` field. The
+  name is resolved to the declared instance when the Aitheron is created;
+  its chat, streaming, tool loop, and scheduled executions run on that
+  instance. An Aitheron without a name uses the Runtime-level `chat`
+  provider, exactly as before.
+- A name that is not declared fails Aitheron creation with an
+  `Unknown provider` error. A bundled provider type name such as `ollama`
+  is not an instance and does not resolve on its own; declare it under
+  `chat_providers` first if that is the instance the Aitheron should use.
+- A named provider works without a Runtime-level default. Runtime-level
+  `chat` calls and Aitherons without a name still require the default.
+- `provider_options` on the Aitheron keep merging over the call options
+  for whichever provider the Aitheron resolved.
+- A named provider that does not support tools is rejected at Aitheron
+  creation when the Aitheron would be offered tools (its explicit subset,
+  or every Runtime-allowed tool when it declares none).
+- Scheduled Aitheron executions check worker-transport support on the
+  resolved provider and queue under the declared name, so
+  `concurrency.provider_limits` can bound a named provider separately
+  from the default (`chat`).
+- Direct Lua embedding may declare an already constructed instance instead
+  of a configuration table: `chat_providers = { fast = OllamaChat.new({...}) }`.
+- At most 64 named chat providers may be declared; names are non-empty
+  strings of at most 64 bytes. `runtime:list_named_chat_providers()`
+  returns the declared names, sorted.
+- The Java SDK declares named providers with
+  `AitherRuntimeBuilder.namedChatProvider(name, configuration)`; the
+  JavaScript SDK takes the same `chat_providers` map in the host
+  configuration. The standalone HTTP service does not expose Aitherons
+  and does not accept named provider selection.
+
 ## Ollama
 
 Ollama uses its `/api/chat` and `/api/embed` endpoints. The default local URL
@@ -168,17 +315,17 @@ Native HTTPS verifies certificate and hostname against OpenSSL trust paths.
 Set `SSL_CERT_FILE` when the system's default CA paths are unavailable.
 
 The Ollama chat adapter accepts provider-supported options such as generation
-`options`, `format`, `tools`, `keep_alive`, and `think`. The current streaming
-contract returns text deltas; unsupported tool-call, thinking, or image stream
-content is reported as an error.
+`options`, `format`, `tools`, `keep_alive`, and `think`. Image parts map to
+the message `images` array (inline base64 only) and thinking maps to
+reasoning parts and `reasoning_delta` stream events.
 
 ## OpenAI
 
 The OpenAI chat adapter uses the Responses API and supports streaming, Runtime
-function tools, and structured output. The embedding adapter uses the
-Embeddings API and restores batch results to input order. The initial chat
-adapter accepts text messages; multimodal inputs and OpenAI-hosted built-in
-tools are not exposed.
+function tools, structured output, image input, and reasoning items with
+encrypted-content round trips. The embedding adapter uses the Embeddings API
+and restores batch results to input order. OpenAI-hosted built-in tools are
+not exposed.
 
 Supply API credentials from the host:
 
@@ -210,18 +357,20 @@ local provider = CompatibleChat.new({
 })
 ```
 
-Supported subset: text messages, streaming SSE with fragmented tool-call
-deltas, Runtime function tools, token usage (streaming requests ask for
-the final usage chunk via `stream_options.include_usage`), and structured
-output through `response_format` JSON Schema (`strict = false`). Servers
-that do not implement part of this subset fail explicitly at request time.
+Supported subset: text, image, and wav/mp3 audio messages, reasoning
+content, streaming SSE with fragmented tool-call deltas, Runtime function
+tools, token usage (streaming requests ask for the final usage chunk via
+`stream_options.include_usage`), and structured output through
+`response_format` JSON Schema (`strict = false`). Servers that do not
+implement part of this subset fail explicitly at request time.
 Embeddings are not exposed by this provider; use the OpenAI or Ollama
 embedding adapters, or a host provider.
 
 ## Anthropic
 
-The Anthropic adapter uses the versioned Messages API for text chat, streaming,
-Runtime function tools, and JSON Schema output on supported models. It defaults
+The Anthropic adapter uses the versioned Messages API for text and image
+chat, thinking blocks, streaming, Runtime function tools, and JSON Schema
+output on supported models. It defaults
 to `max_tokens = 1024`; pass a larger value when needed. This API version does
 not accept `temperature`, `top_p`, or `top_k`. Anthropic embeddings are not
 supported.
@@ -254,7 +403,12 @@ in the [SDK contract](/docs/sdk-contract).
 
 The default in-memory VectorStore is volatile. First-party PostgreSQL and
 Qdrant VectorStores are available; PostgreSQL also provides a SessionStore.
-These are separate from the model providers described above.
+These are separate from the model providers described above. The
+PostgreSQL stores use a first-party wire protocol client over the native
+transport and need no external Lua packages; TLS verification is on by
+default with `ssl = true` (`ssl_verify = false` opts out), and
+SCRAM-SHA-256 and MD5 password authentication are supported. The Qdrant
+store keeps its optional `luaossl` dependency for UUIDv5 point IDs.
 
 See [persistence](/docs/persistence) for configuration and dependencies, and
 [retrieval](/docs/retrieval) for the VectorStore contract.

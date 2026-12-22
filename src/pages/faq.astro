@@ -1,0 +1,181 @@
+---
+import Base from "../layouts/Base.astro";
+
+// Answers are HTML for the page; the FAQPage schema uses the same
+// text with tags stripped, so the two never drift apart.
+const faqs = [
+  {
+    q: "What is Aither?",
+    a: `Aither is an embeddable LLM runtime and agent SDK for Java and
+    TypeScript. Chat, streaming, tool calls, embeddings, retrieval,
+    persistence and provider resilience run inside your own process,
+    through typed SDKs over one shared runtime with a Lua core and a
+    native layer. It ships no model weights and runs no inference: it
+    connects your application to local or cloud providers. There is
+    also a standalone <a href="/docs/service">service mode</a> over
+    HTTP, distributed as a Docker image, for when embedding is not the
+    shape you want.`,
+  },
+  {
+    q: "How is Aither different from Spring AI or LangChain?",
+    a: `Spring AI and LangChain4j are libraries inside one language.
+    Aither is one runtime with the same semantics in Java and
+    TypeScript, so agent behavior, cancellation, persistence and
+    provider fallback are implemented once instead of per SDK. In the
+    published benchmark with 10,000 resident conversations, Aither
+    measured 418 B of Java heap per resident against 1,841 B for
+    Spring AI and 1,116 B for LangChain4j, 146 ms init against 825 ms
+    and 407 ms, and 418 req/s concurrent throughput against 233 and
+    314. It loses on resident creation time and per-turn overhead
+    against the JVM contenders, and on RSS and throughput against
+    LangChain Python. The full table, conditions and losses are on
+    the <a href="/benchmarks">benchmarks page</a>. If you only need
+    Spring integration, Aither also ships optional Spring AI adapters
+    and a Spring Boot starter.`,
+  },
+  {
+    q: "Can I use an LLM from Java without Python?",
+    a: `Yes, that is the main use case. The Java SDK embeds the
+    runtime in your JVM process through JNI with bundled native
+    libraries, published on Maven Central as
+    <code>io.github.watashi-00:aither-sdk</code>. No Python sidecar,
+    no extra service to operate. The same applies to Node.js through
+    the TypeScript SDK on npm.`,
+  },
+  {
+    q: "Which model providers are supported?",
+    a: `Bundled providers cover Ollama for local models, OpenAI,
+    OpenAI-compatible APIs and Anthropic, with custom providers
+    possible through the extension contract. Provider resilience is
+    part of the runtime: retry with jitter, circuit breaker, rate
+    limiting and ordered fallback chains, configured once and honored
+    by every SDK. See the <a href="/docs/providers">providers
+    guide</a>.`,
+  },
+  {
+    q: "How do I test LLM agents deterministically?",
+    a: `Aither ships first-party testing tooling: a scriptable fake
+    provider, record and replay of real conversations, and an eval
+    harness. Agent behavior, tool loops and failure paths can be
+    tested offline and deterministically against live-provider
+    semantics, without a network or a model bill. See the
+    <a href="/docs/testing">testing guide</a>.`,
+  },
+  {
+    q: "How much memory does each resident conversation cost?",
+    a: `In the published differential benchmark, 418 B of Java heap
+    per resident conversation and 207.8 MiB RSS with 10,000 residents
+    held, the lowest RSS of the JVM contenders measured. RSS growth
+    per resident during creation is higher than LangChain Python,
+    because JVM heap and allocator arenas expand during the churn and
+    are not all returned. Both numbers, and the conditions, are on
+    the <a href="/benchmarks">benchmarks page</a>.`,
+  },
+  {
+    q: "Which platforms are supported?",
+    a: `The published 0.6.0 packages bundle native libraries for
+    Windows x86_64 and Linux x86_64. Linux ARM64 and macOS Apple
+    Silicon builds exist in the repository and reach the registries
+    with the next release; macOS Intel is deliberately not supported.
+    The Docker service image runs anywhere Docker does.`,
+  },
+  {
+    q: "Does Aither support multimodal input and reasoning?",
+    a: `Yes. Messages carry typed parts for text, image, audio and
+    reasoning, with hard media limits and structured errors instead
+    of silent drops. Reasoning never becomes visible text. Provider
+    support varies: real audio is OpenAI-compatible only, and image
+    by URL is not available on Ollama. The HTTP service mode is
+    text-only and rejects multimodal requests explicitly.`,
+  },
+  {
+    q: "How does persistence work? Does it need PostgreSQL?",
+    a: `No. Conversation sessions and vector documents are separate
+    contracts, each optional. Backends include PostgreSQL with
+    pgvector, Qdrant and SQLite. The PostgreSQL path uses a built-in
+    client written for the runtime over its native transport, so
+    there is no external Lua dependency to install. See
+    <a href="/docs/persistence">persistence and retrieval
+    stores</a>.`,
+  },
+  {
+    q: "Is Aither production ready? Will the API break?",
+    a: `Aither is in the 0.x stage: the surface is usable and tested,
+    and breaking changes are still possible between minor versions.
+    That is stated policy, not an accident; the
+    <a href="/docs/sdk-contract">SDK contract</a> describes current
+    behavior and the compatibility guarantees intended from 1.0.
+    Pin an exact version and read the changelog before upgrading.`,
+  },
+  {
+    q: "What license is Aither under?",
+    a: `Apache-2.0. The Java SDK is on Maven Central, the TypeScript
+    SDK on npm, and the service image on Docker Hub. Source, issues
+    and releases live in the
+    <a href="https://github.com/watashi-00/Aither">GitHub
+    repository</a>.`,
+  },
+];
+
+const stripTags = (html) =>
+  html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+
+const faqSchema = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((item) => ({
+    "@type": "Question",
+    name: item.q,
+    acceptedAnswer: { "@type": "Answer", text: stripTags(item.a) },
+  })),
+};
+---
+
+<Base
+  title="Aither FAQ: embeddable LLM runtime for Java and TypeScript"
+  description="Frequently asked questions about Aither, the embeddable LLM runtime: Spring AI and LangChain comparison, providers, deterministic agent testing, memory per conversation, platforms, persistence and API stability."
+  jsonLdExtra={faqSchema}
+>
+  <div class="wrap">
+    <section class="block faq-hero">
+      <h1>Frequently asked questions</h1>
+      <p class="sub">
+        What Aither is, how it compares to Spring AI and LangChain, and
+        where its limits are. Numbers come from the
+        <a href="/benchmarks">published benchmarks</a>; anything not
+        measured is stated as policy or design, not as a result.
+      </p>
+    </section>
+
+    <section class="block faq-list">
+      {faqs.map((item) => (
+        <details class="faq-item">
+          <summary>{item.q}</summary>
+          <p set:html={item.a} />
+        </details>
+      ))}
+    </section>
+  </div>
+</Base>
+
+<style>
+  .faq-hero { padding-top: 64px; }
+  .faq-hero h1 { font-size: clamp(32px, 5vw, 44px); letter-spacing: -0.03em; margin: 0 0 16px; }
+  .faq-list { max-width: 820px; }
+  .faq-item {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    padding: 18px 22px;
+    margin-bottom: 12px;
+  }
+  .faq-item summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 17px;
+    color: var(--text);
+  }
+  .faq-item summary:hover { color: var(--accent); }
+  .faq-item p { color: var(--muted); margin: 14px 0 4px; }
+  .faq-item code { background: var(--surface-2); padding: 1px 6px; border-radius: 5px; font-size: 0.92em; }
+</style>

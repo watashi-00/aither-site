@@ -6,6 +6,7 @@ const docs = defineCollection({
   schema: z.object({
     title: z.string(),
     source: z.string(),
+    description: z.string().optional(),
   }),
 });
 

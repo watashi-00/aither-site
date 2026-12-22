@@ -1,6 +1,7 @@
 ---
 title: "Service mode"
 source: "docs/service.md"
+description: "Aither service mode: run the embeddable LLM runtime as a standalone HTTP service with the Docker image instead of embedding the SDK."
 ---
 
 The standalone service exposes the existing Aither Runtime over local HTTP.
@@ -165,7 +166,10 @@ configured model with `/api/show`; an absent probe is reported as
 
 Returns Prometheus text-format counters for requests by normalized route and
 status, active requests, and overload rejections. Metrics labels use a fixed
-route set; unknown paths are grouped as `unmatched`. In loopback VM mode the
+route set; unknown paths are grouped as `unmatched`. This endpoint carries
+only fixed HTTP counters: token usage, cost, and trace metrics are not part
+of the service surface and belong to the host or an extension consuming
+Runtime observability events (see [observability](https://github.com/watashi-00/Aither/blob/main/docs/observability.md)). In loopback VM mode the
 endpoint is available without a token unless service authentication is
 configured. Externally bound services require a bearer token.
 

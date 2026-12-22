@@ -1,6 +1,7 @@
 ---
 title: "Testing, fake provider and replay"
 source: "docs/testing.md"
+description: "Deterministic testing for LLM apps and agents: scriptable fake provider, record and replay of real conversations, and an eval harness, offline."
 ---
 
 Aither ships first-party testing tooling so agent behavior can be tested
@@ -60,6 +61,10 @@ AitherRuntime runtime = AitherRuntime.builder()
 | Field | Meaning |
 | --- | --- |
 | `content` | Assistant content (default `""`) |
+| `reasoning` | Reasoning text returned as a reasoning part before the content |
+| `reasoning_deltas` | Streaming reasoning deltas; derived from `reasoning` when omitted |
+| `provider_state` | Opaque state attached to the reasoning part, for round-trip scenarios |
+| `match_history_provider_state` | Fail unless some reasoning part in the history carries this provider-state text |
 | `tool_calls` | `{ { id?, name, arguments } }` for the Runtime tool loop; ids default to `fake-call-<step>-<index>` |
 | `deltas` | Streaming deltas; derived from `content` when omitted |
 | `delta_size` | Split `content` into fixed-size streaming deltas |
@@ -67,6 +72,10 @@ AitherRuntime runtime = AitherRuntime.builder()
 | `usage` | Token usage; default is a deterministic synthetic count derived from message/content byte lengths |
 | `latency_ms` | Simulated latency for this step |
 | `match_contains` | Fail unless the last message contains the substring, so script drift fails loudly |
+| `match_not_contains` | Fail if the last message contains the substring, for example to prove a tool result was truncated |
+| `match_history_contains` | Fail unless some message in the conversation contains the substring, for example to prove persisted history was loaded |
+| `match_history_not_contains` | Fail if any message in the conversation contains the substring, for example to prove one Aitheron's memory did not leak into another |
+| `match_top_level_options` | Fail unless the provider call carries these options at the top level, not inside the generation `options` sub-table |
 | `error` | Fail the attempt: a message string, or `{ message, kind, status, retryable, retry_after, provider }`. With `deltas`, the failure surfaces mid-stream |
 
 Provider options: `model` (default `fake-model`), `latency_ms` (default
@@ -131,9 +140,12 @@ appended to the fixture file immediately. Before storage, requests and
 responses are redacted: credential-shaped keys (`api_key`,
 `authorization`, `token`, `secret`, `password`, `credential`, ...),
 bearer tokens, `sk-...` style keys, and literal strings listed in
-`record.redact_strings` never reach the file. Message content is
-otherwise stored verbatim — review a fixture before committing it,
-exactly like any other test data.
+`record.redact_strings` never reach the file. Inline media data,
+reasoning text and deltas, and provider state are likewise replaced
+with `[redacted]`; replay verification treats those fields as wildcards
+and replayed reasoning deltas are redacted placeholders. Message text
+content is otherwise stored verbatim — review a fixture before
+committing it, exactly like any other test data.
 
 Replay with the fake provider:
 
@@ -259,6 +271,51 @@ Cases carry `name`, `input` (or full `messages`), optional chat
 `Eval.run` returns `{ total, passed, failed, ok, cases }`, where each
 case carries `name`, `ok`, `failures` (`{ property, message }`), the
 final `content`, tool events, and the `error` when the turn failed.
+
+## Interleaved concurrency stress
+
+`tests/runtime/lua/runtime/interleaved_stress_test.lua` interleaves
+Aitheron chat streams, async host tools, async storage operations and
+direct passive executions on one scheduler with tight in-flight, queued
+and per-provider limits. Providers succeed, call local and host tools,
+fail early or mid-stream, and hang on a controlled transport; a seeded
+PRNG interleaves submissions, completions, cancellations, host tool
+results, transport deliveries and virtual-clock advances, so deadlines
+and random cancellation race without wall-clock timing. The suite asserts
+that every accepted execution reaches exactly one terminal state, every
+chat stream emits exactly one terminal stream event, in-flight and
+queued counts return to zero with no Aitheron left busy, history and the
+session store gain exactly the succeeded turns once, and shutdown in
+both modes with work in flight releases the worker pool while still
+delivering one terminal event per accepted execution.
+
+The short profile (3 rounds, well under a second) runs in CI as part of
+the Lua suite. The seed is printed on every run; replay a failure with
+the same values:
+
+```bash
+AITHER_STRESS_SEED=149149 AITHER_STRESS_ROUNDS=3 \
+  lua tests/runtime/lua/runtime/interleaved_stress_test.lua
+```
+
+For a long local soak, raise `AITHER_STRESS_ROUNDS` (for example `200`,
+a few seconds) and vary `AITHER_STRESS_SEED`. The long mode is opt-in
+and is not part of CI.
+
+The same suite also runs the failure matrix from issue #240 on every
+profile: mass cancellation of a full in-flight plus queued load across
+chat streams, async operations and direct executions (with overload
+rejected explicitly), provider disconnect mid-stream with recovery on
+the same Aitheron, allocation-failure injection at the provider and
+session-store boundaries, and a Lua memory check after every Runtime
+stopped. Malformed provider responses are covered in
+`tests/runtime/lua/providers/openai_compatible_test.lua` and corrupted
+outbox recovery in
+`tests/runtime/lua/persistence/outbox_store_test.lua`. Native handle
+lifecycle (volume create/destroy, close racing pending operations and
+cancellation, use-after-close) runs in both SDK suites:
+`JniBoundarySmokeTest` for Java/JNI and the JavaScript SDK tests,
+including the real Node-API bridge when the addon is built.
 
 ## This repository's CI
 
