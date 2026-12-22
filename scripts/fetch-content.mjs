@@ -1,6 +1,7 @@
 // Fetches everything the site shows from the main repository at build
-// time. The deployed site makes no runtime calls to GitHub; the
-// generated HTML is the cache. If the API is unavailable, the committed
+// time and bakes it into static HTML. The only runtime call is the
+// home page milestone status, refreshed in the browser with the baked
+// values as fallback. If the API is unavailable, the committed
 // snapshot in src/data/ is kept and the build still succeeds.
 import { mkdir, writeFile, readFile, access } from "node:fs/promises";
 import path from "node:path";

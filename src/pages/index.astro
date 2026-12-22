@@ -142,7 +142,11 @@ try {
       <p class="sub">
         Aither is in the 0.x stage: the surface is usable and tested, and
         breaking changes are still possible between minor versions.
-        {milestone && <> Current milestone: <a href={milestone.url}>{milestone.title}</a> ({milestone.closedIssues} closed, {milestone.openIssues} open).</>}
+        <span id="milestone-status" hidden={!milestone}>
+          {" "}Current milestone: <a id="milestone-link" href={milestone?.url}>{milestone?.title}</a>{" "}
+          (<span id="milestone-closed">{milestone?.closedIssues}</span> closed,{" "}
+          <span id="milestone-open">{milestone?.openIssues}</span> open).
+        </span>
       </p>
       <div class="people">
         {topContributors.map((person) => (
@@ -157,6 +161,92 @@ try {
   </div>
 
   <script>
+    // The milestone counts baked in at build time go stale between
+    // deploys, so refresh them from the public GitHub API in the
+    // browser. No token: the endpoint is public and CORS-enabled.
+    // Cached for an hour per visitor to stay well under the
+    // unauthenticated rate limit. Any failure keeps the baked values.
+    (() => {
+      const CACHE_KEY = "aither-milestone";
+      const CACHE_TTL_MS = 60 * 60 * 1000;
+      const status = document.getElementById("milestone-status");
+      const link = document.getElementById("milestone-link");
+      const closed = document.getElementById("milestone-closed");
+      const open = document.getElementById("milestone-open");
+      if (!status || !link || !closed || !open) return;
+
+      const apply = (milestone) => {
+        if (!milestone) {
+          status.hidden = true;
+          return;
+        }
+        link.href = milestone.url;
+        link.textContent = milestone.title;
+        closed.textContent = String(milestone.closedIssues);
+        open.textContent = String(milestone.openIssues);
+        status.hidden = false;
+      };
+
+      const valid = (m) =>
+        m &&
+        typeof m.title === "string" &&
+        m.title.length > 0 &&
+        typeof m.url === "string" &&
+        m.url.startsWith("https://github.com/") &&
+        Number.isInteger(m.closedIssues) &&
+        m.closedIssues >= 0 &&
+        Number.isInteger(m.openIssues) &&
+        m.openIssues >= 0;
+
+      try {
+        const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+        if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+          if (cached.milestone === null || valid(cached.milestone)) {
+            apply(cached.milestone);
+            return;
+          }
+        }
+      } catch {
+        // Corrupt or unavailable cache: fall through to the fetch.
+      }
+
+      fetch(
+        "https://api.github.com/repos/watashi-00/Aither/milestones?state=open&per_page=20",
+        { headers: { accept: "application/vnd.github+json" } },
+      )
+        .then((response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.json();
+        })
+        .then((milestones) => {
+          if (!Array.isArray(milestones)) throw new Error("unexpected shape");
+          const first = milestones[0];
+          const milestone = first
+            ? {
+                title: first.title,
+                url: first.html_url,
+                closedIssues: first.closed_issues,
+                openIssues: first.open_issues,
+              }
+            : null;
+          if (milestone !== null && !valid(milestone)) {
+            throw new Error("unexpected milestone shape");
+          }
+          apply(milestone);
+          try {
+            localStorage.setItem(
+              CACHE_KEY,
+              JSON.stringify({ fetchedAt: Date.now(), milestone }),
+            );
+          } catch {
+            // Cache is best effort only.
+          }
+        })
+        .catch(() => {
+          // Rate limit, offline, or API change: keep the baked values.
+        });
+    })();
+
     const tabs = document.querySelectorAll("[data-tab]");
     const panels = document.querySelectorAll("[data-panel]");
     tabs.forEach((tab) => {
