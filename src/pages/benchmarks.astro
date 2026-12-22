@@ -8,6 +8,40 @@ const rows = [
   ["LangChain (Python)", "86", "11,086", "105.8", "151.4", "4,781", "n/a", "51.7/52.4/52.6", "793", "99.8"],
 ];
 const heads = ["Contender", "Init (ms)", "Create 10k residents (ms)", "RSS init (MiB)", "RSS with residents (MiB)", "RSS delta/resident (B)", "Heap delta/resident (B)", "Seq p50/p95/p99 (ms)", "Conc throughput (req/s)", "Conc p95 (ms)"];
+// Lower is better for time and memory. Throughput is the only column
+// where higher is better. The sequential latency cell is compared as
+// p50, then p95, then p99.
+const directions = [null, "min", "min", "min", "min", "min", "min", "min", "max", "min"];
+const numericParts = (cell) => cell === "n/a" ? null : cell.replaceAll(",", "").split("/").map(Number);
+const compareParts = (a, b) => {
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+};
+const bestRows = directions.map((direction, column) => {
+  if (!direction) return new Set();
+  let best = null;
+  let winners = new Set();
+  rows.forEach((row, index) => {
+    const value = numericParts(row[column]);
+    if (!value) return;
+    if (best === null) {
+      best = value;
+      winners = new Set([index]);
+      return;
+    }
+    const comparison = compareParts(value, best);
+    if ((direction === "min" && comparison < 0) || (direction === "max" && comparison > 0)) {
+      best = value;
+      winners = new Set([index]);
+    } else if (comparison === 0) {
+      winners.add(index);
+    }
+  });
+  return winners;
+});
 ---
 
 <Base title="Benchmarks, Aither Runtime" description="Measured resident cost, per-turn overhead and capacity of the Aither Runtime against Spring AI, LangChain4j and LangChain Python, with conditions and limits stated.">
@@ -44,12 +78,13 @@ const heads = ["Contender", "Init (ms)", "Create 10k residents (ms)", "RSS init 
           <tbody>
             {rows.map((row, i) => (
               <tr class={i === 0 ? "highlight" : undefined}>
-                {row.map((cell, j) => j === 0 ? <th scope="row">{cell}</th> : <td>{cell}</td>)}
+                {row.map((cell, j) => j === 0 ? <th scope="row">{cell}</th> : <td class={bestRows[j].has(i) ? "best" : undefined} title={bestRows[j].has(i) ? `Best in ${heads[j]}` : undefined}>{cell}</td>)}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <p class="table-note"><span class="best-swatch" aria-hidden="true"></span> Green cells mark the best value in each numeric column: lower for time and memory, higher for throughput.</p>
 
       <h3>Reading the numbers, including where Aither loses</h3>
       <ul class="reading">
@@ -111,6 +146,9 @@ const heads = ["Contender", "Init (ms)", "Create 10k residents (ms)", "RSS init 
   table.bench tbody th { font-weight: 600; }
   table.bench tr.highlight { background: rgba(245, 158, 11, 0.08); }
   table.bench tr.highlight th { color: var(--accent); }
+  table.bench td.best { background: rgba(34, 197, 94, 0.16); color: #86efac; font-weight: 650; }
+  .table-note { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13.5px; margin: 10px 0 0; }
+  .best-swatch { width: 14px; height: 14px; flex: 0 0 auto; border: 1px solid rgba(34, 197, 94, 0.45); border-radius: 3px; background: rgba(34, 197, 94, 0.16); }
   table.bench tbody tr:last-child th, table.bench tbody tr:last-child td { border-bottom: none; }
   h3 { font-size: 19px; margin: 36px 0 12px; }
   ul.reading { color: var(--muted); max-width: 820px; padding-left: 20px; }
