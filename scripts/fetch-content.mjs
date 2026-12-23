@@ -43,8 +43,6 @@ const DOCS = [
     "Aither performance measurements: memory per resident conversation, per-turn overhead and throughput, with conditions and limits stated."],
   ["fuzzing", "docs/fuzzing.md", "Fuzzing",
     "Fuzzing the Aither runtime: libFuzzer harnesses with AddressSanitizer and UndefinedBehaviorSanitizer over parsers that consume untrusted bytes."],
-  ["packages", "docs/packages-r2.md", "Package distribution (R2)",
-    "Aither package distribution: npm, Maven Central, Docker Hub and the public R2 mirror for pre-release builds."],
   ["building", "docs/BUILDING.md", "Building from source",
     "Building Aither from source: the Lua runtime, native C transport and language bindings for contributors."],
 ];
