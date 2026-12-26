@@ -20,7 +20,8 @@ application-level agent tools.
 
 ## Requirements
 
-- Windows or Linux on x86_64.
+- Windows x86_64, Linux x86_64 or ARM64, or macOS arm64 (Apple
+  Silicon, macOS 11 or newer); macOS Intel is not built.
 - Ollama running locally.
 - Node.js 22 or newer and npm.
 - JDK 17 or newer and Maven for the Java version.
@@ -43,13 +44,23 @@ npm run build
 Choose a backend:
 
 - [Java with Maven Central](https://github.com/watashi-00/Aither/blob/main/examples/quickstart/java/README.md), using
-  `io.github.watashi-00:aither-sdk:0.6.0`.
+  `io.github.watashi-00:aither-sdk`.
 - [JavaScript with npm](https://github.com/watashi-00/Aither/blob/main/examples/quickstart/javascript/README.md), using
-  `@aither-runtime/sdk-js@0.6.0`.
+  `@aither-runtime/sdk-js`.
 
-The Java and JavaScript SDK releases include native runtime binaries for
-Windows and Linux x86_64. Other operating systems and architectures are not
-included in these releases.
+The quickstart build files pin the published release, so they
+resolve from Maven Central and npm as cloned. The latest published
+release is `0.8.0`. This source tree is prepared for `0.9.0`, which
+has not been published yet; to run the quickstarts against this
+checkout instead, install
+the SDK artifacts from it as the Java quickstart describes. After
+0.9.0 is published, the follow-up that moves `PUBLISHED_VERSION` to
+0.9.0 and reruns `scripts/sync-version.py` moves these pins to 0.9.0
+with it.
+
+The published Java and JavaScript SDK packages include native runtime
+binaries for Windows x86_64, Linux x86_64 and ARM64, and macOS arm64
+(Apple Silicon, macOS 11 or newer); macOS Intel is not built.
 
 ## Local data and configuration
 

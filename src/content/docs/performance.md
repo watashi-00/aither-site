@@ -48,7 +48,7 @@ native bytes per Aitheron or provide a process-memory budget. Representative
 long histories and end-to-end provider concurrency remain outside this baseline
 and are tracked in [#62](https://github.com/watashi-00/Aither/issues/62).
 
-See [concurrency and scale](/docs/concurrency) for the scheduler prototype's
+See [concurrency and scale](/docs/concurrency/) for the scheduler prototype's
 separate synthetic baseline and measurement limits. The scheduler burst-queue
 profile that used to be recorded alongside these numbers was part of the
 removed unified runner; the capacity characterization below replaces it for
@@ -318,7 +318,7 @@ rises from `min(4, max_in_flight)` to `min(16, max_in_flight)`, because
 the old default silently capped hosts that had already asked for more
 in-flight work at 4 simultaneous streams, while 16 workers cost about
 7 MiB total process RSS idle. `worker_count` is documented as the I/O
-concurrency knob in [concurrency](/docs/concurrency): size it for
+concurrency knob in [concurrency](/docs/concurrency/): size it for
 simultaneous provider streams, and use `provider_limits` for provider
 quotas. The standalone service keeps its explicit default of 4 network
 workers; operators raise `AITHER_SERVICE_WORKER_COUNT` up to the new
@@ -340,7 +340,7 @@ immediately after it drained; retained Lua heap was 0.84 MiB before and
 `pool_queued` 0. On this run, overload left no leaked executions and no
 measurable latency or heap residue. The standalone HTTP service has its
 own active-request limit and returns `503 service_busy` past it; that
-surface was not measured here. See [service](/docs/service).
+surface was not measured here. See [service](/docs/service/).
 
 ### Cancellation cost
 
@@ -405,14 +405,14 @@ the CI-class Windows machine used, not a universal supported capacity.
 
 Reproduce from the repository root:
 
-`powershell
+```powershell
 # Requires the bundled native build (build/native) and Java 17+.
 cd sdks/aither-java
 mvn -B -f runtime/pom.xml clean install
 java --enable-native-access=ALL-UNNAMED 
   -cp "runtime\target\classes;runtime\target\test-classes" 
   CapacityProbe <target_aitheron_count> chat-each
-`
+```
 
 The CapacityProbe harness lives under benchmark tooling and creates each
 Aitheron, chats one turn, then proceeds to the next. It reports PASS when

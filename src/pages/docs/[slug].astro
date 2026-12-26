@@ -1,6 +1,7 @@
 ---
 import { getCollection, render } from "astro:content";
 import Base from "../../layouts/Base.astro";
+import { sortDocs } from "../../lib/docs";
 
 export async function getStaticPaths() {
   const docs = await getCollection("docs");
@@ -9,20 +10,13 @@ export async function getStaticPaths() {
 
 const { doc, docs } = Astro.props;
 const { Content } = await render(doc);
-const order = [
-  "quickstart", "java-sdk", "js-sdk", "spring-boot", "spring-ai",
-  "providers", "sdk-contract", "testing", "concurrency", "persistence",
-  "retrieval", "extensions", "service", "native-transport", "performance",
-  "fuzzing", "building",
-];
-const nav = order
-  .map((slug) => docs.find((entry) => entry.id === slug))
-  .filter(Boolean);
+const nav = sortDocs(docs);
 ---
 
 <Base title={`${doc.data.title}, Aither Runtime documentation`} description={doc.data.description} ogType="article">
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <a href="/docs/">All documentation</a>
       {nav.map((entry) => (
         <a href={`/docs/${entry.id}/`} class={entry.id === doc.id ? "active" : ""}>
           {entry.data.title}

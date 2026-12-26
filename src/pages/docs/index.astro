@@ -1,0 +1,43 @@
+---
+import { getCollection } from "astro:content";
+import Base from "../../layouts/Base.astro";
+import { sortDocs } from "../../lib/docs";
+
+const docs = sortDocs(await getCollection("docs"));
+---
+
+<Base
+  title="Aither Runtime documentation"
+  description="Aither documentation: quickstarts, Java and TypeScript SDKs, providers, context budget, observability, testing, concurrency, persistence, retrieval and performance."
+>
+  <div class="wrap">
+    <section class="block docs-index">
+      <h1>Documentation</h1>
+      <p class="sub">
+        Every page below is generated at build time from the
+        <a href="https://github.com/watashi-00/Aither">main repository</a>,
+        so the site and the source documentation cannot drift apart.
+        Start with the quickstart, or jump straight to a topic.
+      </p>
+      <div class="grid">
+        {docs.map((doc) => (
+          <a class="card docs-card" href={`/docs/${doc.id}/`}>
+            <h3>{doc.data.title}</h3>
+            {doc.data.description && <p>{doc.data.description}</p>}
+          </a>
+        ))}
+      </div>
+    </section>
+  </div>
+</Base>
+
+<style>
+  .docs-index h1 {
+    font-size: 34px;
+    letter-spacing: -0.02em;
+    margin: 0 0 12px;
+  }
+  .docs-card { display: block; color: var(--text); }
+  .docs-card:hover { text-decoration: none; border-color: var(--muted); }
+  .docs-card h3 { color: var(--accent); }
+</style>

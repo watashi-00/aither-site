@@ -23,6 +23,10 @@ const DOCS = [
     "Aither Spring AI integration: ChatModel and EmbeddingModel adapters, plus how Aither compares as a Spring AI alternative in measured benchmarks."],
   ["providers", "docs/providers.md", "Providers and resilience",
     "LLM providers in Aither: Ollama, OpenAI, OpenAI-compatible APIs and Anthropic, with retry, circuit breaker, rate limiting and fallback chains."],
+  ["context-budget", "docs/context-budget.md", "Context budget",
+    "Context budget in Aither: per-turn token limits, history compaction, memory and token counting for resident conversations."],
+  ["observability", "docs/observability.md", "Observability, usage and cost",
+    "Observability in Aither: structured span events for provider calls, tools, retrieval and agent runs, with usage and cost accounting."],
   ["sdk-contract", "docs/sdk-contract.md", "SDK contract",
     "Aither SDK contract: public API surfaces, compatibility policy for the 0.x stage and the guarantees intended from 1.0."],
   ["testing", "docs/testing.md", "Testing, fake provider and replay",
@@ -43,6 +47,8 @@ const DOCS = [
     "Aither performance measurements: memory per resident conversation, per-turn overhead and throughput, with conditions and limits stated."],
   ["fuzzing", "docs/fuzzing.md", "Fuzzing",
     "Fuzzing the Aither runtime: libFuzzer harnesses with AddressSanitizer and UndefinedBehaviorSanitizer over parsers that consume untrusted bytes."],
+  ["devkits", "docs/devkits.md", "Pull request devkits",
+    "Aither pull request devkits: download the exact native bundles a pull request produced, with checksum and metadata verification."],
   ["building", "docs/BUILDING.md", "Building from source",
     "Building Aither from source: the Lua runtime, native C transport and language bindings for contributors."],
 ];
@@ -91,6 +97,9 @@ function rewriteLinks(markdown, sourcePath) {
 async function fetchDocs() {
   const outDir = path.join(ROOT, "src/content/docs");
   await mkdir(outDir, { recursive: true });
+  // Fetch every page before writing any, so a failed fetch cannot
+  // leave a half-updated content directory behind.
+  const pages = [];
   for (const [slug, source, title, description] of DOCS) {
     const raw = await getText(
       `https://raw.githubusercontent.com/${REPO}/${REF}/${source}`,
@@ -104,8 +113,9 @@ async function fetchDocs() {
       "---",
       "",
     ].join("\n");
-    await writeFile(path.join(outDir, `${slug}.md`), frontmatter + body);
+    pages.push([path.join(outDir, `${slug}.md`), frontmatter + body]);
   }
+  for (const [file, content] of pages) await writeFile(file, content);
   console.log(`docs: ${DOCS.length} pages`);
 }
 
@@ -155,14 +165,22 @@ async function fetchData() {
   );
 }
 
+// Docs and data fall back independently: an API failure must not
+// discard freshly fetched docs, and a docs failure must not block
+// fresh release data. Either phase may keep the committed snapshot,
+// so an offline build still succeeds from the committed files.
 const snapshot = path.join(ROOT, "src/data/github.json");
-try {
-  await fetchDocs();
-  await fetchData();
-} catch (error) {
-  if (await exists(snapshot)) {
-    console.warn(`fetch failed (${error.message}); keeping committed snapshot`);
-  } else {
-    throw error;
+let failures = 0;
+for (const [label, run] of [["docs", fetchDocs], ["data", fetchData]]) {
+  try {
+    await run();
+  } catch (error) {
+    failures += 1;
+    console.warn(
+      `${label} fetch failed (${error.message}); keeping committed snapshot`,
+    );
   }
+}
+if (failures === 2 && !(await exists(snapshot))) {
+  throw new Error("fetch failed and no committed snapshot exists");
 }

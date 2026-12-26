@@ -9,11 +9,10 @@ documents. Configure each capability independently: `session_store` stores
 conversation history, while `vector_store` stores documents and embeddings.
 Choosing one does not select or enable the other.
 
-> The first-party PostgreSQL store works from a clean Java or JavaScript
-> SDK install: it speaks the PostgreSQL wire protocol itself in Lua over
-> the bundled native transport, so it needs no external Lua packages. The
-> Qdrant store is the one with an optional Lua dependency (`luaossl` for
-> UUIDv5 point IDs). See
+> The first-party PostgreSQL and Qdrant stores work from a clean Java or
+> JavaScript SDK install with no external Lua packages: PostgreSQL speaks
+> its wire protocol itself in Lua over the bundled native transport, and
+> Qdrant point IDs are UUIDv5 values derived in Lua. See
 > [First-party SQL decision](#first-party-sql-decision) for the client
 > route and its rationale.
 
@@ -82,7 +81,10 @@ completes. `timeout` and `total_timeout` are in seconds; adapters must enforce
 both and must not silently retry. This contract has no asynchronous store
 methods and no cancellation token. Cancelling a stream before completion
 prevents the append; once the synchronous append begins, Runtime cancellation
-cannot interrupt it. Adapter failures are surfaced, with no local fallback.
+cannot interrupt it, and a cancellation that lands during the append is
+reported with the structured `cancelled` error declaring
+`history_committed` instead of returning the turn as a success. Adapter
+failures are surfaced, with no local fallback.
 
 ## Write policy and durable outbox
 
@@ -128,19 +130,27 @@ and apply their data-retention policy.
 In outbox mode, each mutation is persisted locally before it is acknowledged;
 the remote write is then attempted immediately. Failed deliveries remain
 pending and use exponential backoff capped by `retry_max_delay`. Session
-appends carry a stable persisted idempotency key; vector upserts and deletes
-are replayed in order. `Runtime:start()` attempts to recover due work after a
-restart. Hosts should call `Runtime:retry_persistence()` periodically to keep
+appends carry a stable persisted idempotency key; vector upserts, deletes,
+and `delete_matching` operations are replayed in order. `Runtime:start()`
+attempts to recover due work after a restart. Hosts should call `Runtime:retry_persistence()` periodically to keep
 retrying while idle; the core does not create a background thread. Retry
 results and pending/failure state are available through
-`Runtime:retry_persistence()` and `Runtime:persistence_status()`.
+`Runtime:retry_persistence()` and `Runtime:persistence_status()`. Both return
+a table keyed by capability (`vector_store`, `session_store`). A status entry
+carries `pending`, `failed`, `bytes`, and the optional
+`oldest_pending_sequence`, `last_error`, and `max_bytes`. A retry entry
+carries `attempted`, `delivered`, `remaining`, and the optional `last_error`;
+optional fields are absent when they have no value. The Java and JavaScript
+SDKs expose the same fields as typed `PersistenceStatus` and
+`PersistenceRetryResult` values.
 
 The outbox is not a local read fallback. Session loads still go to the
 configured remote store and fail while that session has undelivered writes.
 Vector searches always go to the remote VectorStore; pending vectors are never
-searched locally. A queued vector deletion returns zero until a remote
-deletion count is confirmed. `index_documents` counts documents accepted by
-the configured store, which in outbox mode means durably accepted locally,
+searched locally. A queued vector deletion or `delete_matching` returns zero
+until a remote deletion count is confirmed, so chunked indexing and deleting
+a chunked source keep working through the outbox, in queue order.
+`index_documents` counts documents accepted by the configured store, which in outbox mode means durably accepted locally,
 not necessarily delivered remotely yet. `clear` and `delete` session mutations
 are also queued and delivered in order.
 
@@ -162,7 +172,7 @@ Extension loader does not automatically register storage providers.
 
 ## Vector documents
 
-The VectorStore contract is documented in [retrieval.md](/docs/retrieval). Its
+The VectorStore contract is documented in [retrieval.md](/docs/retrieval/). Its
 entries include the source document, dense vector, embedding model, and vector
 dimensionality. Vector search remains the responsibility of the configured
 VectorStore; the SessionStore does not participate in retrieval.
@@ -174,7 +184,7 @@ embedding dimension; a missing collection is created with cosine distance,
 while an existing collection with a different vector configuration is
 rejected. The adapter stores document text, metadata, model, and dimensions in
 the payload. It maps arbitrary Aither document IDs to stable UUIDv5 point IDs,
-which requires the optional `luaossl` dependency.
+derived in Lua with no optional dependency.
 
 ```lua
 vector_store = {
@@ -190,6 +200,14 @@ An API key is sent using Qdrant's `api-key` header and requires HTTPS except
 for loopback URLs. Keep credentials in host-managed secrets. The reproducible
 Qdrant 1.20.3 integration setup is in
 [examples/runtime/persistence/qdrant](https://github.com/watashi-00/Aither/blob/main/examples/runtime/persistence/qdrant/README.md).
+
+Search uses Qdrant's approximate HNSW index by default. Setting
+`exact_search = true` in the adapter options sends Qdrant's
+`params.exact`, so every search scores all points the filter admits
+instead of traversing the index. Exact search costs a full scan per
+query; it fits small collections and measurements that need a
+reproducible ranking rather than an ANN approximation. The default
+keeps existing configurations on approximate search unchanged.
 
 ## First-party SQL decision
 
@@ -221,10 +239,22 @@ traffic. When `ssl = true`, the client sends an SSLRequest, requires the
 server to accept TLS, and upgrades the channel with certificate-chain and
 server-hostname verification enabled by default; `ssl_verify = false` is
 an explicit opt-out for controlled environments, and `ssl_ca_file` adds a
-custom CA bundle. Cleartext, MD5, and SASL SCRAM-SHA-256 password
-authentication are supported, including verification of the SCRAM server
-signature. No Lua packages need to be installed for PostgreSQL; the
-optional `luaossl` dependency belongs to the Qdrant store only.
+custom CA bundle. TLS is opt-in: `ssl` defaults to `false`, so plaintext
+setups keep working, but the authentication policy guards the password.
+Cleartext and MD5 password authentication are refused on a plaintext
+connection, before any password material is sent, because a server or
+anything impersonating one could otherwise collect the password or an
+offline-attackable MD5 response; both work over TLS. SASL
+SCRAM-SHA-256 works with or without TLS and the SCRAM server signature
+is always verified, but without TLS there is no confidentiality for the
+session data and no server authentication beyond that signature. When
+TLS is active and the server offers `SCRAM-SHA-256-PLUS`, the client
+prefers it with RFC 5929 `tls-server-end-point` channel binding from
+the peer certificate; when the server offers only `SCRAM-SHA-256` over
+TLS, it falls back to plain SCRAM without channel binding. There is no
+plaintext password escape hatch: a server that only offers cleartext or
+MD5 requires `ssl = true`. No Lua packages need to be installed for either
+store.
 
 Configure the two stores independently:
 
@@ -260,7 +290,13 @@ local runtime = HostBootstrap({
 
 The vector provider requires a collection dimension from 1 through 2000, the
 pgvector HNSW limit for the indexed `vector` type. Use a distinct table for
-each dimension. Search filters by the query embedding's model and dimensions,
+each dimension. Changing the embedding model orphans entries indexed with
+the old model because search filters by model and dimensions; see
+[Changing the embedding model](/docs/retrieval/#changing-the-embedding-model)
+for `embedding_index_status`, in-place reindexing at the same dimensions,
+and source-to-target migration into a new table or collection when the
+dimensions change. The in-memory store has no fixed dimensions and accepts
+entries from different embedding spaces, so it can always reindex in place. Search filters by the query embedding's model and dimensions,
 then ranks the complete matching set exactly; this avoids approximate HNSW
 filtering returning fewer than the requested number of results. A B-tree index
 supports the model/dimension filter, while HNSW is retained for future
@@ -286,6 +322,7 @@ Adapter behavior is covered at two levels:
   `tests/integration/lua/live_persistence_integration_test.lua`
   whenever retrieval, persistence providers, or workflows change.
   It exercises vector upsert, ranked search, metadata filtering,
+  `min_score` thresholds,
   `delete_matching` reindex cleanup, delete, and the PostgreSQL
   session-store round trip against the real APIs and schemas.
 
@@ -309,5 +346,4 @@ docker compose -f examples/runtime/persistence/qdrant/compose.yaml down
 Each store is skipped with a clear message when its connection
 environment is absent. CI sets `AITHER_REQUIRE_LIVE_INTEGRATION=1`,
 which turns a missing service into a failure instead of a skip. The
-PostgreSQL live test runs with no Lua PostgreSQL packages installed; only
-the Qdrant part needs `luaossl`, as described above.
+live tests run with no Lua packages installed for either store.
