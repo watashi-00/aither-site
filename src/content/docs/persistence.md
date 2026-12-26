@@ -1,7 +1,7 @@
 ---
 title: "Persistence and retrieval stores"
 source: "docs/persistence.md"
-description: "Persistence for LLM agents in Aither: conversation sessions and vector documents in PostgreSQL with pgvector, Qdrant or SQLite, with a built-in PostgreSQL client."
+description: "Persistence for LLM agents in Aither: conversation sessions and vector documents in memory, PostgreSQL with pgvector, or Qdrant, with a built-in PostgreSQL client."
 ---
 
 Aither keeps Aitheron conversation sessions separate from RAG vector
