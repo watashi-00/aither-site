@@ -24,7 +24,7 @@ const nav = order
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
       {nav.map((entry) => (
-        <a href={`/docs/${entry.id}`} class={entry.id === doc.id ? "active" : ""}>
+        <a href={`/docs/${entry.id}/`} class={entry.id === doc.id ? "active" : ""}>
           {entry.data.title}
         </a>
       ))}

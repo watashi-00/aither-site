@@ -6,12 +6,14 @@ interface Props {
   description?: string;
   ogType?: string;
   jsonLdExtra?: object;
+  noindex?: boolean;
 }
 const {
   title,
   description = "Aither is an embeddable LLM runtime and agent SDK for Java and TypeScript. Chat, streaming, embeddings and retrieval in your own process, no Python sidecar required.",
   ogType = "website",
   jsonLdExtra,
+  noindex = false,
 } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const ogImage = new URL("/og-image.png", Astro.site);
@@ -37,8 +39,8 @@ const jsonLd = {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <meta name="robots" content="index, follow" />
-    <link rel="canonical" href={canonical} />
+    <meta name="robots" content={noindex ? "noindex" : "index, follow"} />
+    {!noindex && <link rel="canonical" href={canonical} />}
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content={ogType} />
@@ -60,11 +62,11 @@ const jsonLd = {
       <div class="wrap">
         <a class="logo" href="/"><span class="mark"></span>Aither</a>
         <nav class="main">
-          <a href="/docs/providers">Docs</a>
-          <a href="/benchmarks">Benchmarks</a>
-          <a href="/faq">FAQ</a>
-          <a href="/changelog">Changelog</a>
-          <a href="/contributors">Contributors</a>
+          <a href="/docs/quickstart/">Docs</a>
+          <a href="/benchmarks/">Benchmarks</a>
+          <a href="/faq/">FAQ</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/contributors/">Contributors</a>
           <a href="https://github.com/watashi-00/Aither">GitHub</a>
         </nav>
       </div>
