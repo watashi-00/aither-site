@@ -34,7 +34,7 @@ try {
 }`;
 ---
 
-<Base title="Aither Runtime: embeddable LLM runtime and Java/TypeScript SDK, no Python" description="Embeddable LLM runtime and agent SDK for Java and TypeScript. Chat, streaming, tool calls, embeddings and retrieval in your own process, an alternative to Spring AI and LangChain without a Python sidecar.">
+<Base title="Aither: embeddable LLM runtime for Java and TypeScript" description="Embeddable LLM runtime for Java and TypeScript: chat, streaming, tools, embeddings and RAG in your own process, with no Python sidecar.">
   <div class="wrap">
     <section class="hero">
       <h1>Run AI inside your application, <span class="accent">in the language you already use.</span></h1>
@@ -57,11 +57,11 @@ try {
         <div class="card">
           <div class="label">Docker, standalone service</div>
           <code>docker pull watashi00/aither</code>
-          <p class="install-note">Runs the <a href="/docs/service">service mode</a> with the shipped Compose file. Image on <a href="https://hub.docker.com/r/watashi00/aither">Docker Hub</a>.</p>
+          <p class="install-note">Runs the <a href="/docs/service/">service mode</a> with the shipped Compose file. Image on <a href="https://hub.docker.com/r/watashi00/aither">Docker Hub</a>.</p>
         </div>
       </div>
       <div class="cta-row">
-        <a class="button primary" href="/docs/providers">Read the docs</a>
+        <a class="button primary" href="/docs/quickstart/">Read the docs</a>
         <a class="button" href="https://github.com/watashi-00/Aither">GitHub</a>
         {latest && <a class="button" href={latest.url}>Latest release {latest.tag}</a>}
       </div>
@@ -73,30 +73,30 @@ try {
         Aither against Spring AI, LangChain4j and LangChain Python, same
         fake provider, 10,000 resident conversations. The full table,
         conditions and the rows Aither loses are on the
-        <a href="/benchmarks">benchmarks page</a>.
+        <a href="/benchmarks/">benchmarks page</a>.
       </p>
       <div class="bench-cards">
-        <a class="card bench-card" href="/benchmarks">
+        <a class="card bench-card" href="/benchmarks/">
           <span class="bench-number">418 B</span>
           <span class="bench-label">Java heap per resident</span>
           <span class="bench-context">Spring AI measured 1,841 B, LangChain4j 1,116 B.</span>
         </a>
-        <a class="card bench-card" href="/benchmarks">
+        <a class="card bench-card" href="/benchmarks/">
           <span class="bench-number">207.8 MiB</span>
           <span class="bench-label">RSS, 10,000 residents</span>
           <span class="bench-context">Lowest of the JVM contenders, Spring AI 353.2 MiB.</span>
         </a>
-        <a class="card bench-card" href="/benchmarks">
+        <a class="card bench-card" href="/benchmarks/">
           <span class="bench-number">146 ms</span>
           <span class="bench-label">Init</span>
           <span class="bench-context">Spring AI 825 ms, LangChain4j 407 ms.</span>
         </a>
-        <a class="card bench-card" href="/benchmarks">
+        <a class="card bench-card" href="/benchmarks/">
           <span class="bench-number">418 req/s</span>
           <span class="bench-label">Concurrent throughput</span>
           <span class="bench-context">At concurrency 64, Spring AI 233, LangChain4j 314.</span>
         </a>
-        <a class="card bench-card" href="/benchmarks">
+        <a class="card bench-card" href="/benchmarks/">
           <span class="bench-number">70.6 MiB</span>
           <span class="bench-label">RSS at startup</span>
           <span class="bench-context">Lowest of the four contenders measured.</span>
@@ -109,7 +109,7 @@ try {
       <p class="sub">Stated plainly, so you can rule it out fast if it is not your shape of problem.</p>
       <div class="not-list">
         <div class="card"><strong>Not a model server</strong><span>It ships no weights and runs no inference. It connects your application to providers, local or cloud.</span></div>
-        <div class="card"><strong>Not a Python sidecar</strong><span>The runtime embeds in your process. Native dependencies for Windows and Linux x86_64 are bundled with the SDKs.</span></div>
+        <div class="card"><strong>Not a Python sidecar</strong><span>The runtime embeds in your process. Native dependencies for Windows x86_64, Linux x86_64 and ARM64, and macOS arm64 are bundled with the SDKs.</span></div>
         <div class="card"><strong>Not a prompt string library</strong><span>Agent lifecycle, tool calls, streaming, retrieval, persistence, and provider resilience are runtime concerns, shared across languages.</span></div>
       </div>
     </section>
@@ -129,11 +129,11 @@ try {
       <h2>Built for production behavior</h2>
       <p class="sub">The parts that usually get rewritten per project, implemented once in the shared runtime.</p>
       <div class="grid">
-        <div class="card"><h3>Provider resilience</h3><p>Retry with jitter, circuit breaker, rate limiting, and ordered fallback chains, configured once and honored by every SDK. <a href="/docs/providers">Providers guide</a></p></div>
-        <div class="card"><h3>Testable agents</h3><p>A fake provider, record and replay, and eval scenarios let agent behavior be tested offline and deterministically. <a href="/docs/testing">Testing guide</a></p></div>
-        <div class="card"><h3>Hardened parsers</h3><p>The hand-written HTTP parser, JSON codec, and native shim value tree are fuzzed in CI with committed seed corpora. <a href="/docs/fuzzing">Fuzzing</a></p></div>
+        <div class="card"><h3>Provider resilience</h3><p>Retry with jitter, circuit breaker, rate limiting, and ordered fallback chains, configured once and honored by every SDK. <a href="/docs/providers/">Providers guide</a></p></div>
+        <div class="card"><h3>Testable agents</h3><p>A fake provider, record and replay, and eval scenarios let agent behavior be tested offline and deterministically. <a href="/docs/testing/">Testing guide</a></p></div>
+        <div class="card"><h3>Hardened parsers</h3><p>The hand-written HTTP parser, JSON codec, and native shim value tree are fuzzed in CI with committed seed corpora. <a href="/docs/fuzzing/">Fuzzing</a></p></div>
         <div class="card"><h3>Streaming and tools</h3><p>Token streaming and tool loops with the same semantics in Java and JavaScript, including cancellation that reaches the transport.</p></div>
-        <div class="card"><h3>Retrieval and persistence</h3><p>Embeddings, vector stores, and SQL-backed persistence behind runtime contracts instead of per-app glue. <a href="/docs/retrieval">Retrieval</a></p></div>
+        <div class="card"><h3>Retrieval and persistence</h3><p>Embeddings, vector stores, and SQL-backed persistence behind runtime contracts instead of per-app glue. <a href="/docs/retrieval/">Retrieval</a></p></div>
         <div class="card"><h3>Small native footprint</h3><p>Stripped, release-built native libraries. The Java bridge links no OpenSSL; TLS lives only in the transport module.</p></div>
       </div>
     </section>
@@ -144,7 +144,7 @@ try {
         How it differs from Spring AI and LangChain, what it costs per
         resident conversation, which platforms and providers are
         supported, and what the 0.x stage means for API stability. The
-        <a href="/faq">FAQ</a> answers the questions that come up first,
+        <a href="/faq/">FAQ</a> answers the questions that come up first,
         with the limits stated.
       </p>
     </section>
@@ -168,7 +168,7 @@ try {
           </a>
         ))}
       </div>
-      <p class="sub" style="margin-top:20px"><a href="/contributors">All contributors</a> · <a href="/changelog">Changelog</a></p>
+      <p class="sub" style="margin-top:20px"><a href="/contributors/">All contributors</a> · <a href="/changelog/">Changelog</a></p>
     </section>
   </div>
 
