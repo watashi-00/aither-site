@@ -23,6 +23,26 @@ The native project requires Lua 5.5 or newer and OpenSSL 1.1.1 or newer.
 Helpers prepare Lua 5.5.1 development files when they are not already
 available.
 
+Lua sources come from the project fork at
+<https://github.com/watashi-00/umbra>, pinned to commit
+`7579fc9d7ed90240487251dfb69168f8e64e9294`, which is the exact upstream
+v5.5.1 commit. The fork carries no language changes; it exists so
+measured, optional optimizations can land there later without becoming a
+requirement to run Aither, and stock Lua 5.5 or newer stays supported.
+The setup scripts fetch that commit and verify the checkout matches it.
+The same commit exists in the official repository, so building from
+upstream sources is one environment variable away:
+
+```bash
+AITHER_LUA_SOURCE_URL=https://github.com/lua/lua.git \
+  bash native/scripts/setup_lua_linux.sh
+```
+
+The official release tarball remains available at
+<https://www.lua.org/ftp/lua-5.5.1.tar.gz> with SHA-256
+`1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce` for
+anyone who prefers to prepare the development files from it directly.
+
 Required tools:
 
 - CMake 3.20 or newer and Ninja.
@@ -35,9 +55,10 @@ Required tools:
 - OpenSSL 1.1.1 or newer development libraries for manual native builds.
 - JDK 17 or newer, Maven, Python 3, and pip for the full repository test suite.
 
-On Windows, `setup_lua_dev.ps1` also needs `lua.exe` with `lua55.dll`, LLVM's
-`llvm-readobj`, and `llvm-dlltool` on `PATH`. On Linux, the Lua setup script
-uses `curl`, `sha256sum`, `tar`, `make`, and `ar`.
+On Windows, `setup_lua_dev.ps1` builds `lua55.dll`, its import library, and
+`lua.exe` from the pinned fork sources with MSVC x64, so it needs a Visual
+Studio Developer PowerShell with the x64 C++ tools on `PATH`. On Linux and
+macOS, the Lua setup scripts use `git` and the C compiler.
 
 ## Build the native Runtime
 
@@ -50,7 +71,7 @@ runs the full local suite:
 ```
 
 For a manual Windows native or JavaScript SDK build, use the complete
-[JavaScript SDK build-from-source instructions](/docs/js-sdk#build-from-source),
+[JavaScript SDK build-from-source instructions](/docs/js-sdk/#build-from-source),
 which include the required vcpkg, OpenSSL, Lua, and CMake configuration.
 
 Linux (Bash):
@@ -147,4 +168,4 @@ for live-provider examples.
 
 The JavaScript SDK, JavaScript quickstart, and React quickstart UI use separate
 validation commands. See [Contributing](https://github.com/watashi-00/Aither/blob/main/CONTRIBUTING.md#development-setup)
-and the [JavaScript SDK guide](/docs/js-sdk#build-from-source).
+and the [JavaScript SDK guide](/docs/js-sdk/#build-from-source).

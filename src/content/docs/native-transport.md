@@ -22,8 +22,8 @@ itself cannot be interrupted; its duration is checked against the deadline
 after the resolver returns.
 
 The provider transport interface is described in the
-[provider guide](/docs/providers). Standalone-service networking restrictions
-and deployment configuration are in the [service guide](/docs/service).
+[provider guide](/docs/providers/). Standalone-service networking restrictions
+and deployment configuration are in the [service guide](/docs/service/).
 
 ## Native C Shim
 
@@ -38,7 +38,7 @@ Host application -> C Shim -> shared Lua Runtime -> provider/protocol modules
 The Shim exposes generic `aither_shim_invoke` dispatch. It does not define a
 separate typed C SDK or make every internal Runtime method a supported public
 API. The supported cross-language surface is documented in the
-[SDK contract](/docs/sdk-contract).
+[SDK contract](/docs/sdk-contract/).
 
 The public ABI is in [`native/include/aither/shim.h`](https://github.com/watashi-00/Aither/blob/main/native/include/aither/shim.h).
 Inputs are borrowed. Returned values and errors are owned by the caller and
@@ -64,5 +64,5 @@ host.
 ## Building
 
 The source build instructions and C host example are in
-[BUILDING.md](/docs/building). SDK consumers use the native libraries bundled
+[BUILDING.md](/docs/building/). SDK consumers use the native libraries bundled
 with their Java or JavaScript package and do not need to build the Shim.

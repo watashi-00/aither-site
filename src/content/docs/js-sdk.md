@@ -124,7 +124,9 @@ Hosted OpenAI and Anthropic providers work the same way with
 `provider: "openai"` or `provider: "anthropic"` plus `model` and `api_key`
 (read from your secret manager or environment, never committed). Embeddings
 and retrieval additionally need an embedding model, e.g.
-`ollama pull nomic-embed-text`; see the retrieval example below.
+`ollama pull nomic-embed-text`, or the same `openai_compatible` provider
+pointed at a compatible server's Embeddings API; see the retrieval
+example below.
 
 ## Public API
 
@@ -136,7 +138,7 @@ and retrieval additionally need an embedding model, e.g.
 | `ChatStream`                                                                                                               | Async iterator for incremental chat events.                                            |
 | `AitherError`                                                                                                              | Normalized provider/native-operation error with a `code` property.                     |
 | `NapiAdapter`                                                                                                              | Default adapter that connects JavaScript to the native Shim.                           |
-| `AitheronConfiguration`, `AitheronCompactionConfiguration`, `AitheronMemoryConfiguration`, `ContextUsageSnapshot`, `ObservabilityConfiguration`, `ObservabilityEvent`, `UsageSnapshot`, `PersistenceStatus`, `ChatMessage`, `ChatResponse`, `Embedding`, `Document`, `VectorSearchResult` | TypeScript contracts for inputs and results.                                           |
+| `AitheronConfiguration`, `AitheronCompactionConfiguration`, `AitheronMemoryConfiguration`, `ContextUsageSnapshot`, `ObservabilityConfiguration`, `ObservabilityEvent`, `UsageSnapshot`, `PersistenceStatus`, `PersistenceRetryResult`, `ChatMessage`, `ChatResponse`, `Embedding`, `Document`, `VectorSearchResult` | TypeScript contracts for inputs and results.                                           |
 
 The `AitherRuntime` methods are grouped by capability:
 
@@ -145,7 +147,7 @@ The `AitherRuntime` methods are grouped by capability:
 | Lifecycle   | `start()`, `stop()`, `close()`, and read-only `status`                                         |
 | Chat        | `chat(messages, options)` and `chatStream(messages, options, streamOptions)`                   |
 | Embeddings  | `embed(input)` and `embedMany(inputs)`                                                         |
-| Retrieval   | `indexDocuments(documents)`, `deleteDocuments(ids)`, and `retrieve(query, options)`            |
+| Retrieval   | `indexDocuments(documents)`, `deleteDocuments(ids)`, `retrieve(query, options)`, `embeddingIndexStatus(options)`, `reindexEmbeddings(options)`, and `pruneTombstones(options)`            |
 | Persistence | `persistenceStatus()` and `retryPersistence(options)`                                          |
 | Aitherons   | `createAitheron(configuration)` and `deleteAitheronSession(sessionId)`                         |
 | Extensions  | `loadExtension(...)`, `loadExtensions(...)`, `extensionCapabilities()`, and invocation methods |
@@ -219,6 +221,21 @@ console.log((await ask()).message.content);
 The provider names and models above are examples; configure providers that are
 available to the host. Chat is stateless: each call receives the conversation
 messages it should use. It does not create or retain an Aitheron conversation.
+
+`chat(messages, options, { signal })` and
+`aitheron.chat(message, options, { signal })` accept an `AbortSignal`, like
+streaming. Aborting interrupts the in-flight provider request (the provider
+socket is closed), interrupts retry backoff, and rejects with an
+`AbortError`; a cancelled call is never retried and never falls back to
+another provider, and a cancelled Aitheron turn is not committed to history.
+An already-aborted signal rejects before the provider is called. Closing the
+Runtime, or `stop({ mode: "cancel" })`, also cancels in-flight chats.
+`embed`, `embedMany`, `indexDocuments`, `deleteDocuments`, `retrieve`,
+`embeddingIndexStatus`, `reindexEmbeddings`, and Aitheron `remember` accept
+the same optional signal, with the same semantics; indexing and reindexing
+are not atomic across batches, so batches already persisted stay persisted
+when a later batch is aborted. A host tool that is already executing cannot
+be interrupted.
 
 Application-owned tools can be registered separately from the host
 configuration:
@@ -336,8 +353,10 @@ await runtime.deleteAitheronSession("support-session-1");
 
 `aitheron.chatStream(...)` returns the same async-iterable event type as
 `runtime.chatStream(...)`. Closing an Aitheron closes its active streams before
-destroying its resident handle. `persistenceStatus()` reports store outbox
-counts, while `retryPersistence({ force })` retries pending writes.
+destroying its resident handle. `persistenceStatus()` reports typed `PersistenceStatus` values keyed by
+store capability, including the optional `last_error` diagnostic, while
+`retryPersistence({ force })` retries pending writes and returns typed
+`PersistenceRetryResult` values.
 
 ## Per-Aitheron provider and tool policy
 
@@ -422,7 +441,7 @@ Read the current limit through `aitheron.contextBudget`, the accumulated
 usage through `aitheron.contextUsage()`, and the full snapshot, including
 recorded token counter failures, through `aitheron.contextUsageSnapshot()`.
 Omit `contextBudget` to retain unlimited history. See the
-[context budget guide](https://github.com/watashi-00/Aither/blob/main/docs/context-budget.md).
+[context budget guide](/docs/context-budget/).
 
 ### History compaction and long-term memory
 
@@ -462,7 +481,7 @@ const documentId = await supportAgent.remember(
 The context usage snapshot also carries the normalized `compaction` and
 `memory` configuration (absent when not declared), `compaction_stats`,
 `memory_stats`, and the bounded `context_events` list. See the
-[context budget guide](https://github.com/watashi-00/Aither/blob/main/docs/context-budget.md).
+[context budget guide](/docs/context-budget/).
 
 `embedMany(inputs)` returns embeddings in input order. It uses a provider's
 batch operation when available and otherwise embeds each input sequentially.
@@ -491,6 +510,9 @@ const matches = await runtime.retrieve("What is Aither?", {
   // Optional metadata equality filter; stores without filter support
   // fail explicitly instead of ignoring it.
   filter: { tenant: "acme" },
+  // Optional inclusive minimum score in the store's own scale;
+  // unknown retrieve options are rejected, never ignored.
+  min_score: 0.5,
 });
 for (const match of matches) {
   console.log(match.score, match.document.id, match.document.text);
@@ -499,7 +521,12 @@ for (const match of matches) {
 
 The built-in `memory` VectorStore is volatile and loses its data when the
 Runtime closes. Search scores are defined by the selected store; use result
-ordering rather than comparing score values across providers.
+ordering rather than comparing score values across providers. Deletes record
+a timestamped tombstone so a source migration rerun skips IDs deleted only
+from the target; tombstones prune automatically on writes past the store
+`tombstone_retention_seconds` window (default 30 days), and
+`pruneTombstones(options)` runs the prune explicitly, backfilling a deletion
+time onto tombstones recorded before timestamps existed.
 
 ## Streaming chat
 
@@ -531,8 +558,13 @@ for await (const event of stream) {
 ```
 
 The first options object is passed to the chat provider; the third argument
-contains stream controls. Provider support for streaming and prompt
-cancellation depends on the configured provider and transport.
+contains stream controls. Aborting the signal while the stream is still
+opening (waiting for provider response headers) also interrupts the
+provider request and rejects with an `AbortError`. Provider support for
+streaming and prompt cancellation depends on the configured provider and
+transport; a custom Lua provider that ignores cancellation stops at the
+next step boundary, where its late result is discarded with an explicit
+cancelled or timeout error instead of being delivered.
 
 ### Cross-provider chat options
 
@@ -576,7 +608,7 @@ and latency — and `replayProvider(fixturePath)` replays a recorded
 conversation byte-identically. Record one by adding
 `record: { path: "conversation.json" }` to a real provider configuration;
 secrets are redacted on record. See the
-[testing guide](/docs/testing).
+[testing guide](/docs/testing/).
 
 ```js
 import { createRuntime, fakeProvider } from "@aither-runtime/sdk-js";
@@ -685,7 +717,7 @@ enforced by the scheduler; `stop()` / `close()` refuses to stop while any
 operation is still pending. Complete storage operations with
 `completeAsyncTool(storageId, result, failure)` as shown above.
 
-See the [public API and SDK contract](/docs/sdk-contract) for the
+See the [public API and SDK contract](/docs/sdk-contract/) for the
 cross-language async contract.
 
 ## Observability, usage, and cost
@@ -726,7 +758,7 @@ handler, `pollObservabilityEvents()` returns `{ events, dropped }`, where
 `dropped` counts bounded-buffer overflow since the last drain. Cost is
 estimated only from the host price table and is absent, not zero, when no
 table priced the call. See the
-[observability guide](https://github.com/watashi-00/Aither/blob/main/docs/observability.md) for the event schema and
+[observability guide](/docs/observability/) for the event schema and
 an OpenTelemetry exporter example.
 
 ## Lifecycle and errors
@@ -744,14 +776,22 @@ separate Runtime instances when independent native execution is required.
 `closed`.
 
 Provider and native-operation failures reject as `AitherError` values with a
-`code`. JavaScript-side lifecycle and argument checks can reject with standard
+`code`. A provider connection failure names the configured provider host and
+the next step, for example `Could not connect to provider ollama at
+127.0.0.1:11434. Check that the provider is running and reachable, and that
+base_url in the host configuration points at it, then retry.` JavaScript-side
+lifecycle and argument checks can reject with standard
 `Error` or `TypeError` values. A stream aborted through its signal rejects with
 an `AbortError` whose code is `ABORT_ERR`. Errors are not converted into empty
 results.
 
 The SDK also exposes `loadExtension`, `loadExtensions`,
-`invokeExtension`, `extensionCapabilities`, and
-`invokeExtensionCapability`. Extensions are trusted Lua code, not sandboxed;
+`extensionInterface`, `extensionCapabilities`, and the named escape
+hatches `invokeUndeclaredExtensionOperation` and
+`invokeUndeclaredExtensionCapabilityOperation` for operations without a
+declaration. Declared functions only run through `extensionInterface`;
+the escape hatches and the generic `invoke` reject them. Extensions are
+trusted Lua code, not sandboxed;
 only load code from sources the host trusts. See the
 [extensions guide](https://github.com/watashi-00/Aither/blob/main/docs/extensions.md).
 
@@ -799,6 +839,14 @@ deno test --no-check --allow-ffi --allow-read --allow-env tests
 3. The prebuilt addon in the installed platform package, or the corresponding
    local `platforms/<platform>/prebuilds/` directory during development.
 4. `build/native/aither_napi.node` in the repository, for development.
+
+An explicitly configured `nativeAddonPath` or `AITHER_NODE_ADDON` that does
+not exist, or is not a file, fails immediately naming the path instead of
+falling through to the next candidate. Native adapter options passed to
+`createRuntime` configure the built-in Node-API adapter, so combining them
+with a supplied `adapter` fails naming the options instead of silently
+ignoring them; pass them to `new NapiAdapter(...)` and supply that adapter
+instead.
 
 Its other path options are `bootstrapPath`, `runtimeSourcePath`, `luaPath`,
 `luaCPath`, and `luaNativePath`. In an installed package, the adapter uses the
@@ -849,9 +897,9 @@ Lua filesystem and transport modules used by the embedded Runtime.
 
 ### Windows
 
-Use a Visual Studio Developer PowerShell with the x64 C++ tools, CMake, Ninja,
-and LLVM's `llvm-readobj` and `llvm-dlltool` on `PATH`. Install Lua 5.5.1 with
-`lua.exe` and `lua55.dll` on `PATH`, and bootstrap vcpkg with OpenSSL:
+Use a Visual Studio Developer PowerShell with the x64 C++ tools, CMake, and
+Ninja on `PATH`. The Lua setup script builds `lua55.dll` and `lua.exe` from
+the pinned project fork. Bootstrap vcpkg with OpenSSL:
 
 ```powershell
 $env:VCPKG_ROOT = Join-Path $PWD "native\.deps\vcpkg"

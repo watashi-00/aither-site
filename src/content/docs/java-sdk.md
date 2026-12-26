@@ -36,10 +36,10 @@ handles, capability values, configuration, and the optional service client:
 
 | Package | Types | Role |
 | --- | --- | --- |
-| `io.aither.sdk.runtime` | `AitherRuntime`, `AitherRuntimeBuilder`, `Aitheron`, `AitheronConfig`, `ChatStream`, `ProviderResilience`, `SessionStoreConfig`, `PersistenceStatus` | Embedded runtime lifecycle, persistence, and live handles |
+| `io.aither.sdk.runtime` | `AitherRuntime`, `AitherRuntimeBuilder`, `Aitheron`, `AitheronConfig`, `ChatStream`, `ProviderResilience`, `SessionStoreConfig`, `PersistenceStatus`, `PersistenceRetryResult` | Embedded runtime lifecycle, persistence, and live handles |
 | `io.aither.sdk.chat` | `ChatEventStream`, `ChatMessage`, `ChatOptions`, `ChatProviderConfig`, `ChatResponse`, `ChatStreamEvent`, `ChatUsage`, `ContentPart` | Chat inputs, options, streams, and immutable response values |
 | `io.aither.sdk.embedding` | `Embedding`, `EmbeddingProviderConfig` | Embedding values and provider configuration |
-| `io.aither.sdk.retrieval` | `Document`, `VectorSearchResult`, `VectorStoreConfig` | Retrieval values, document deletion, and VectorStore configuration |
+| `io.aither.sdk.retrieval` | `Document`, `VectorSearchResult`, `VectorStoreConfig`, `ChunkingOptions`, `IndexDocumentsOptions`, `RetrieveOptions` | Retrieval values, chunking and metadata filter options, document deletion, and VectorStore configuration |
 | `io.aither.sdk.service` | `AitherServiceDeployment` | Declarative deployment settings; does not launch a service |
 | `io.aither.sdk.testing` | `FakeProvider` | Deterministic fake provider and record/replay configuration for tests |
 | `io.aither.sdk.client` | `AitherClient` | Optional synchronous HTTP/embedded client from `aither-service-client` |
@@ -52,7 +52,7 @@ Records such as `ChatMessage`, `ChatResponse`, `Embedding`, `Document`, and
 `io.aither.sdk.internal` support the SDK implementation and are not stable
 application APIs.
 The cross-language API inventory and compatibility policy is in the
-[public API and SDK contract](/docs/sdk-contract).
+[public API and SDK contract](/docs/sdk-contract/).
 
 The responsibility-based package layout is intentionally source-breaking; old
 `io.aither.sdk` imports are not retained as compatibility facades.
@@ -66,14 +66,14 @@ as `hasNext()` may block while waiting for provider output. `isStarted()` and
 
 ## Maven dependency
 
-Version `0.6.0` of the core SDK is published on Maven Central. Add this
-dependency to a Maven project:
+Version `0.8.0` of the core SDK is the latest published on Maven
+Central. Add this dependency to a Maven project:
 
 ```xml
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-sdk</artifactId>
-    <version>0.6.0</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -86,18 +86,22 @@ standalone HTTP client, also add:
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-service-client</artifactId>
-    <version>0.6.0</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
+The latest published release is `0.8.0`; this source tree is prepared
+for `0.9.0`, which has not been published yet. The dependency snippets
+below use the published version so they resolve from Maven Central
+today, and behavior described from this tree may differ from the
+published packages until 0.9.0 ships.
+
 ## Installing CI-built artifacts (pre-release)
 
-Between Maven Central releases, Java JARs and POMs are also mirrored to the
-public R2 package channel at https://packages.studiosync.com.br (layout
-`aither/<version>/java/<file>`); download the JAR and POM and install them
-with `mvn install:install-file -Dfile=<jar> -DpomFile=<pom>`, verifying the
-SHA-256 pinned in `devkit.json`. See `docs/packages-r2.md`. Maven Central
-remains the official channel when a version is published there.
+Maven Central remains the official channel when a version is published
+there. Pull request builds are published as devkits to GitHub Packages
+(`io.github.watashi-00:aither-devkit-java`, unmerged code with checksum
+verification through aither-cli); see `docs/devkits.md`.
 
 Between Maven Central releases, the `Package artifacts` GitHub Actions
 workflow builds the complete npm tarball and all Java JARs (with the Windows
@@ -111,16 +115,16 @@ local Maven repository with its POM:
 
 ```bash
 for artifact in aither-sdk aither-service-client \
-    aither-spring-boot-starter aither-spring-ai; do
+    aither-spring-boot-starter aither-spring-ai aither-maven-plugin; do
   mvn install:install-file \
-    -Dfile="${artifact}-0.6.0.jar" \
-    -DpomFile="${artifact}-0.6.0.pom"
+    -Dfile="${artifact}-0.9.0.jar" \
+    -DpomFile="${artifact}-0.9.0.pom"
 done
 ```
 
-Then depend on version `0.5.0` as usual; Maven resolves it from the local
+Then depend on version `0.9.0` as usual; Maven resolves it from the local
 repository. Only `aither-sdk` carries native assets. The npm tarball from
-the same run installs with `npm install ./aither-runtime-sdk-js-0.6.0.tgz`.
+the same run installs with `npm install ./aither-runtime-sdk-js-0.9.0.tgz`.
 
 ## Spring Boot integration
 
@@ -135,12 +139,12 @@ use Spring Boot:
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-spring-boot-starter</artifactId>
-    <version>0.6.0</version>
+    <version>0.8.0</version>
 </dependency>
 <dependency>
     <groupId>io.github.watashi-00</groupId>
     <artifactId>aither-service-client</artifactId>
-    <version>0.6.0</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -174,7 +178,7 @@ only over HTTPS or loopback HTTP; remote plaintext HTTP with a token is
 rejected. HTTPS uses standard JVM certificate and hostname verification, with
 an optional `SSLContext` for private trust roots.
 Configuration keys and lifecycle details are documented in the
-[starter README](/docs/spring-boot).
+[starter README](/docs/spring-boot/).
 
 Chat and embeddings are independent capabilities: configure only the provider
 the host intends to call. Neither provider loads or contacts a model until its
@@ -199,6 +203,12 @@ try (AitherRuntime runtime = AitherRuntime.builder()
     System.out.println(response.message().content());
 }
 ```
+
+A provider connection failure names the configured provider host and the
+next step, for example `Could not connect to provider ollama at
+127.0.0.1:11434. Check that the provider is running and reachable, and
+that base_url in the host configuration points at it, then retry.` The
+service client does the same for its service host.
 
 Application-owned tools can be registered before `start()`:
 
@@ -266,11 +276,10 @@ AgentRunResult result = runtime.runAgent(
         .maxDurationMillis(30000)
         .approvalTools(List.of("refund_order"))
         .approvalTimeoutMillis(15000)
-        .approvalHandler(request -> confirmWithUser(request)
-            ? AgentApprovalDecision.approve()
-            : AgentApprovalDecision.deny("not approved"))
+        // Replace with the host's own confirmation UI.
+        .approvalHandler(request -> AgentApprovalDecision.approve())
         .toolRetries(Map.of("get_order", 2))
-        .onEvent(event -> renderProgress(event))
+        .onEvent(System.out::println)
         .build());
 if (result.stopReason() == AgentStopReason.COMPLETED) {
     System.out.println(result.response().message().content());
@@ -430,7 +439,7 @@ runtime.completeAsyncTool(
 enforced by the scheduler; `stop()` / `close()` refuses to stop while any
 operation is still pending.
 
-See [docs/sdk-contract.md](/docs/sdk-contract) for the cross-language
+See [docs/sdk-contract.md](/docs/sdk-contract/) for the cross-language
 async contract.
 
 ## Per-Aitheron provider and tool policy
@@ -515,7 +524,7 @@ Read the configured limit through `Aitheron.contextBudget()`, the accumulated
 usage through `Aitheron.contextUsage()`, and the full snapshot, including
 recorded token counter failures, through `Aitheron.contextUsageSnapshot()`.
 Omit `contextBudget()` to retain unlimited history. See the
-[context budget guide](https://github.com/watashi-00/Aither/blob/main/docs/context-budget.md).
+[context budget guide](/docs/context-budget/).
 
 ### History compaction and long-term memory
 
@@ -564,7 +573,7 @@ String documentId = supportAgent.remember(
 The context usage snapshot also carries the normalized `compaction` and
 `memory` configuration (absent when not declared), `compaction_stats`,
 `memory_stats`, and the bounded `context_events` list. See the
-[context budget guide](https://github.com/watashi-00/Aither/blob/main/docs/context-budget.md).
+[context budget guide](/docs/context-budget/).
 
 ## Observability, usage, and cost
 
@@ -576,14 +585,14 @@ unless the host opts in. Register a listener or poll the bounded buffer:
 
 ```java
 try (AitherRuntime runtime = AitherRuntime.builder()
-    .chatProvider("ollama", Map.of("model", "llama3.2:latest"))
+    .chatProvider("ollama", "llama3.2:latest")
     .observability(ObservabilityConfig.builder()
         .prices("USD", List.of(ObservabilityConfig.ModelPrice.of(
             "ollama", "llama3.2:latest", 0, 0)))
         .build())
     .build()
     .start()) {
-    Runnable unsubscribe = runtime.onEvent(exporter::send);
+    Runnable unsubscribe = runtime.onEvent(System.out::println);
     runtime.chat(List.of(ChatMessage.user("Hello")));
     Map<String, Object> usage = runtime.usageSnapshot();
     System.out.println(usage.get("totals"));
@@ -596,7 +605,7 @@ never fails the operation. Without a listener,
 `pollObservabilityEvents()` returns the drained events and the
 bounded-buffer drop count. Cost is estimated only from the host price table
 and is absent, not zero, when no table priced the call. See the
-[observability guide](https://github.com/watashi-00/Aither/blob/main/docs/observability.md) for the event schema and
+[observability guide](/docs/observability/) for the event schema and
 an OpenTelemetry exporter example.
 
 ## Testing with the fake provider
@@ -606,7 +615,7 @@ chat provider configuration — scripted responses, tool calls, streaming
 deltas, errors, and latency — and `FakeProvider.replay(path)` replays a
 recorded conversation byte-identically. Record one with
 `FakeProvider.record(configuration, path)`; secrets are redacted on
-record. See the [testing guide](/docs/testing).
+record. See the [testing guide](/docs/testing/).
 
 ```java
 AitherRuntime runtime = AitherRuntime.builder()
@@ -629,7 +638,7 @@ transports. Chat currently requires embedded transport in the Spring AI
 adapter; the standalone HTTP service and `AitherClient` support remote
 stateless text chat. There is no default provider or model.
 See the
-[Spring AI module README](/docs/spring-ai) for dependency versions,
+[Spring AI module README](/docs/spring-ai/) for dependency versions,
 configuration, capability and error matrices, and the
 [Java quickstart](https://github.com/watashi-00/Aither/blob/main/examples/quickstart/java/README.md).
 
@@ -671,20 +680,81 @@ try (AitherRuntime runtime = AitherRuntime.builder()
 }
 ```
 
+Indexing accepts the same chunking and metadata filter contract as the Lua
+Runtime, the JavaScript SDK, and the standalone HTTP service. The typed
+`IndexDocumentsOptions`, `ChunkingOptions`, and `RetrieveOptions` values in
+the example below are part of the upcoming 0.9.0 release and are not in the
+published 0.8.0 packages. Chunking is
+opt-in; with it, `indexDocuments` returns the number of indexed chunks
+instead of the number of documents, each chunk is stored as
+`<document id>#chunk-<n>` with `aither_source_id` and chunk offset metadata,
+and reindexing a document removes its stale chunks. `maxChars` is measured
+in bytes. Retrieval filters restrict results by metadata equality, and the optional
+inclusive `minScore` keeps only results scoring at least that much in the
+store's own score scale; both fail explicitly on a VectorStore without
+declared support instead of being ignored:
+
+```java
+import io.aither.sdk.retrieval.ChunkingOptions;
+import io.aither.sdk.retrieval.Document;
+import io.aither.sdk.retrieval.IndexDocumentsOptions;
+import io.aither.sdk.retrieval.RetrieveOptions;
+import io.aither.sdk.retrieval.VectorSearchResult;
+
+String longText = "A long guide text to split into chunks.";
+int chunks = runtime.indexDocuments(
+    List.of(Document.builder()
+        .id("guide")
+        .text(longText)
+        .metadata("tenant", "acme")
+        .build()),
+    IndexDocumentsOptions.builder()
+        .chunking(ChunkingOptions.of(1000, 100))
+        .embeddingBatchSize(32)
+        .build()
+);
+List<VectorSearchResult> matches = runtime.retrieve(
+    "How does retrieval work?",
+    RetrieveOptions.builder().limit(5).filter("tenant", "acme")
+        .minScore(0.5).build()
+);
+```
+
+`AitherClient` accepts the same `IndexDocumentsOptions` and
+`RetrieveOptions` values on both its embedded and service transports.
+
+Changing the embedding model orphans entries indexed with the old model,
+because search filters by model and dimensions. `embeddingIndexStatus()`
+reports current and stale entries, and `reindexEmbeddings()` migrates stale
+entries from their stored text and metadata, in place or from a source
+store configuration passed through `EmbeddingMigrationOptions` when the
+dimensions change and a new table or collection is required; see the
+[retrieval guide](/docs/retrieval/#changing-the-embedding-model).
+Deletes record a timestamped tombstone so a source migration rerun skips
+IDs deleted only from the target; tombstones prune automatically on writes
+past the store `tombstone_retention_seconds` window (default 30 days), and
+`pruneTombstones()` runs the prune explicitly, backfilling a deletion time
+onto tombstones recorded before timestamps existed.
+
 `deleteDocuments(...)` returns the number of deletions confirmed by the
 configured VectorStore. For an outbox-backed store, a queued deletion returns
 zero until the remote store confirms it. `persistenceStatus()` returns
-`PersistenceStatus` values keyed by store capability; `retryPersistence()`
-returns provider retry results for stores that support the outbox API. These
-maps are empty when no configured store exposes the corresponding operation.
+`PersistenceStatus` values keyed by store capability, including the optional
+`lastError` diagnostic; `retryPersistence()` and `retryPersistence(force)`
+return typed `PersistenceRetryResult` values for stores that support the
+outbox API. These maps are
+empty when no configured store exposes the corresponding operation.
 
 Option keys beginning with `_aither_` are reserved for Runtime internals and
 are rejected by the typed Java option APIs.
 
 ## Standalone service client
 
-The standalone service exposes chat, embeddings, indexing, deletion, and
-retrieval over local HTTP. It must already be running; `AitherClient` from the optional
+The standalone service exposes chat, embeddings, indexing, deletion,
+retrieval, in-place embedding index status and reindexing, and tombstone
+pruning (`embeddingIndexStatus()`, `reindexEmbeddings()`, and
+`pruneTombstones()` on `AitherClient`,
+which reject source options on the service transport) over local HTTP. It must already be running; `AitherClient` from the optional
 `aither-service-client` artifact never starts or stops the service and does not
 invoke Docker.
 
@@ -754,15 +824,17 @@ unavailable:
 
 ```java
 import io.aither.sdk.client.AitherClient;
+import io.aither.sdk.retrieval.VectorStoreConfig;
 import io.aither.sdk.runtime.AitherRuntime;
-import java.util.Map;
 
 try (AitherClient client = AitherClient.builder()
     .mode(AitherClient.Mode.AUTO)
     .serviceUri("http://127.0.0.1:8080")
     .embeddedRuntime(() -> AitherRuntime.builder()
         .embeddingProvider("ollama", "nomic-embed-text:latest")
-        .vectorStore("memory", Map.of("max_documents", 10_000))
+        .vectorStore(VectorStoreConfig.builder("memory")
+            .option("max_documents", 10_000)
+            .build())
         .build())
     .build()) {
     // The Shim is preferred; HTTP is selected only if it cannot be loaded.
@@ -807,7 +879,7 @@ Service chat supports plain-text `system`, `user`, and `assistant` messages;
 tool and structured content remain available through the embedded Runtime.
 `chatStream(...)` returns a pull-based `ChatEventStream`. Keep bearer tokens in
 a secret store rather than source control.
-See [docs/service.md](/docs/service) for routes, limits, and the
+See [docs/service.md](/docs/service/) for routes, limits, and the
 declarative Docker/Compose deployment.
 
 The built-in in-memory VectorStore retains up to 10,000 unique documents by
@@ -822,14 +894,14 @@ table with a `new(options)` factory. The factory result implements `chat` or
 `embed`, and `chat_stream` is optional:
 
 ```java
+import io.aither.sdk.chat.ChatProviderConfig;
 import io.aither.sdk.runtime.AitherRuntime;
-import java.util.Map;
 
 try (AitherRuntime runtime = AitherRuntime.builder()
-    .chatProvider("acme-chat", Map.of(
-        "module_path", "/opt/my-app/providers/acme_chat.lua",
-        "model", "my-model"
-    ))
+    .chatProvider(ChatProviderConfig.builder("acme-chat")
+        .modulePath("/opt/my-app/providers/acme_chat.lua")
+        .model("my-model")
+        .build())
     .build()
     .start()) {
     // Use runtime.chat(...) as usual.
@@ -921,11 +993,19 @@ try (AitherRuntime runtime = AitherRuntime.builder()
 For non-blocking Aitheron calls, `chatAsync(...)` returns a
 `CompletableFuture<ChatResponse>`. Async calls use the Runtime's bounded worker
 pool; configure it with `concurrency(maxInFlight, maxQueued)` and optionally
-provide a worker count and event limit. Cancelling the future requests
-cancellation of the native execution. Async chat currently requires a provider
-that supports the native worker transport, such as the built-in Ollama chat
-provider. The future completes with the final response; use `chatStream(...)`
-when the caller needs incremental deltas.
+provide a worker count and event limit. Cancelling the future cancels the
+underlying provider call, including when host tools are registered; the
+provider socket is closed instead of waiting for the response, and the
+cancelled call is never retried or sent to a fallback provider. Async chat
+currently requires a provider that supports the native worker transport, such
+as the built-in Ollama chat provider. The future completes with the final
+response; use `chatStream(...)` when the caller needs incremental deltas.
+
+Closing the Runtime from another thread interrupts a synchronous `chat(...)`
+or Aitheron `chat(...)` that is waiting on the provider. There is no public
+cancellation handle for a synchronous stateless chat, and embedding,
+retrieval, and indexing calls cannot be cancelled yet; a host tool that is
+already executing cannot be interrupted either.
 
 ```java
 import io.aither.sdk.chat.ChatMessage;
@@ -956,18 +1036,18 @@ Use try-with-resources when ending iteration early so the transport is released.
 An Aitheron's history includes the streamed turn only after successful completion.
 The built-in Ollama provider supports streaming; custom providers must implement
 the Lua `chat_stream(messages, options)` contract. To pass provider-specific
-options, use the map overload:
+options, set them on the typed provider configuration:
 
 ```java
+import io.aither.sdk.chat.ChatProviderConfig;
 import io.aither.sdk.runtime.AitherRuntime;
-import java.util.Map;
 
 AitherRuntime.builder()
-    .chatProvider("ollama", Map.of(
-        "model", "llama3.2:latest",
-        "mode", "cloud",
-        "api_key", System.getenv("OLLAMA_API_KEY")
-    ));
+    .chatProvider(ChatProviderConfig.builder("ollama")
+        .model("llama3.2:latest")
+        .option("mode", "cloud")
+        .option("api_key", System.getenv("OLLAMA_API_KEY"))
+        .build());
 ```
 
 Chat generation options can be passed as a map to either the stateless
@@ -1024,7 +1104,7 @@ rate-limit rejection. Non-retryable failures surface immediately, and
 streaming never switches providers after the first delta. Per-call
 `retry_max_attempts`, `retry_base_delay`, `retry_max_delay`, and
 `retry_jitter` options still work and override configured retry fields.
-See the [provider guide](/docs/providers) for the full contract.
+See the [provider guide](/docs/providers/) for the full contract.
 
 For a runnable consumer project using the published artifact, see the
 [Java quickstart](https://github.com/watashi-00/Aither/blob/main/examples/quickstart/java/README.md).
@@ -1046,12 +1126,26 @@ List<?> loaded = runtime.loadExtensions(
         .configure("com.acme.greeting", "prefix", "Hello, ")
         .build()
 );
-Object result = runtime.invokeExtension(
-    "com.acme.greeting",
-    "greet",
-    ExtensionArguments.builder().put("name", "Ada").build()
-);
+// GreetingExtension and its records were generated during the build
+// by the Aither Extension Processor from the static extension
+// dependency declared with @AitherExtensions, in the same javac
+// invocation that compiled this code; the aither-maven-plugin is the
+// explicit generation alternative. For one static extension,
+// runtime.loadExtension(GreetingExtension.class)
+// loads it and returns this handle ready, validating the loaded
+// extension against the identity embedded in the generated
+// interface. An extension only discovered at runtime uses a
+// developer-written interface with extensionInterface instead; no
+// generated type is promised for already compiled code.
+GreetingExtension greeting = runtime.extensionInterface(
+    "com.acme.greeting", GreetingExtension.class);
+GreetingExtension.GreetResult result = greeting.greet(
+    new GreetingExtension.GreetParams(null, "Ada"));
 ```
+
+Declared functions only run through the typed handle. Operations
+without a declaration use `invokeUndeclaredExtensionOperation`, which
+returns `Object` and rejects declared functions by name.
 
 LuaRocks sources are also configured fluently. Installed rocks must be
 explicitly enabled unless the application deliberately opts into loading all
@@ -1065,7 +1159,7 @@ List<?> loaded = runtime.loadExtensions(
         .build()
 );
 Object capabilities = runtime.extensionCapabilities();
-Object result = runtime.invokeExtensionCapability(
+Object result = runtime.invokeUndeclaredExtensionCapabilityOperation(
     "tool",
     "com.acme.search",
     "search",
@@ -1080,7 +1174,7 @@ extract custom extensions from JARs or other archives. LuaRocks can install
 extensions into a tree during deployment, but the embedded Runtime loads that
 tree directly; the host does not need a system Lua or LuaRocks installation.
 
-See the [Aither Extensions guide](/docs/extensions) for the package
+See the [Aither Extensions guide](/docs/extensions/) for the package
 format and trust considerations.
 
 ## Native packaging
@@ -1108,7 +1202,7 @@ it speaks the PostgreSQL wire protocol itself in Lua over the bundled
 native transport, with TLS verification on by default when `ssl = true`
 (`ssl_verify = false` opts out) and SCRAM-SHA-256 and MD5 password
 authentication supported; see the
-[persistence guide](/docs/persistence). Examples are not packaged.
+[persistence guide](/docs/persistence/). Examples are not packaged.
 The optional service client and Spring
 integration modules use the embedded bundle transitively through `aither-sdk`;
 service-only client mode does not initialize the native Runtime.
@@ -1117,7 +1211,7 @@ service-only client mode does not initialize the native Runtime.
 
 The validated Windows configuration uses Visual Studio 2022 C++ Build Tools,
 Ninja, and the repository-pinned vcpkg/OpenSSL toolchain. Follow
-[`docs/BUILDING.md`](/docs/building) to prepare the dependencies and
+[`docs/BUILDING.md`](/docs/building/) to prepare the dependencies and
 run the repository build script from the repository root:
 
 ```powershell
@@ -1129,8 +1223,8 @@ builds and installs the Java artifacts. It also runs the repository test suite
 and recreates selected generated build directories.
 
 The local Windows build produces the `aither-sdk`,
-`aither-service-client`, `aither-spring-boot-starter`, and `aither-spring-ai`
-JARs at version `0.6.0`. Only the core SDK JAR contains native Runtime assets;
+`aither-service-client`, `aither-spring-boot-starter`, `aither-spring-ai`,
+and `aither-maven-plugin` JARs at version `0.9.0`. Only the core SDK JAR contains native Runtime assets;
 the other artifacts depend on it without duplicating those assets. The release
 workflow combines the Windows and Linux native bundles in the core JAR.
 Examples and test fixtures stay outside the published JARs.

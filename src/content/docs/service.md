@@ -66,6 +66,8 @@ The VM deployment accepts an optional bearer token configured through
 Docker deployment requires one unless `AITHER_SERVICE_ALLOW_NO_AUTH=1` is
 explicitly set. `/healthz` and `/readyz` remain public for health checks; all
 other routes require `Authorization: Bearer <token>` when a token is configured.
+A query string does not change routing or authentication, so probes such as
+`/healthz?probe=1` reach the same public route.
 The Java service client sends a bearer token only over HTTPS or loopback HTTP.
 It supports HTTPS with the JVM's standard certificate and hostname
 verification. Supply an `SSLContext` to trust private certificate roots and
@@ -169,7 +171,7 @@ status, active requests, and overload rejections. Metrics labels use a fixed
 route set; unknown paths are grouped as `unmatched`. This endpoint carries
 only fixed HTTP counters: token usage, cost, and trace metrics are not part
 of the service surface and belong to the host or an extension consuming
-Runtime observability events (see [observability](https://github.com/watashi-00/Aither/blob/main/docs/observability.md)). In loopback VM mode the
+Runtime observability events (see [observability](/docs/observability/)). In loopback VM mode the
 endpoint is available without a token unless service authentication is
 configured. Externally bound services require a bearer token.
 
@@ -272,7 +274,16 @@ If provider setup fails before the response starts, the service returns a
 normal JSON error. A provider failure or deadline after SSE begins is emitted
 as a terminal `event: error` with a redacted error object. Closing the response
 or disconnecting the client closes the Runtime chat stream and requests
-transport cancellation.
+transport cancellation. The same applies to non-streaming `/v1/chat`: when
+the client disconnects while the provider call is still in flight, the
+service cancels that call (closing the provider socket) instead of waiting
+for the response, records the operation as `cancelled` in metrics, and does
+not retry it. A client half-close (write side shut down) counts as a
+disconnect. The same disconnect contract covers the embedding,
+retrieval, document indexing and deletion, and embedding migration
+routes: an in-flight provider request is cancelled, synchronous
+VectorStore stages are checked at their boundaries, and batches an
+indexing or reindexing call already persisted stay persisted.
 
 Batch input:
 
@@ -293,7 +304,9 @@ request.
 ### `POST /v1/documents/index`
 
 Accepts up to 64 documents. Each document has a non-empty `id`, non-empty
-`text`, and optional object-valued `metadata`.
+`text`, and optional object-valued `metadata`. Metadata keys starting with
+`aither_` are reserved for the Runtime; sending one fails with `400`
+`invalid_request`.
 
 ```json
 {"documents":[
@@ -326,18 +339,78 @@ confirmed.
 {"deleted":2}
 ```
 
+### `POST /v1/documents/embedding-index-status` and `POST /v1/documents/reindex`
+
+After an embedding model change, stored entries keep the old model and
+search stops matching them. The status endpoint reports how many entries
+are current and how many are stale, grouped by old model; the reindex
+endpoint re-embeds stale entries in place from their stored text and
+metadata. Both accept an optional `options` object with `batch_size`
+(capped at the service batch limit, 64 by default), and `model` plus
+`dimensions` as an assertion verified against the embedding provider:
+
+```json
+{"options":{"batch_size":64}}
+```
+
+```json
+{"model":"example-model","dimensions":3,"total":10,"matching":4,"stale":6,
+ "tombstones":2,
+ "stale_models":[{"model":"old-model","dimensions":3,"count":6}],
+ "target_accepts_dimensions":true}
+```
+
+```json
+{"model":"example-model","dimensions":3,"scanned":10,"reindexed":6,
+ "skipped_matching":4,"skipped_tombstoned":0,"deleted_stale":0}
+```
+
+Migration from a source store is not exposed over HTTP, because a source
+configuration carries credentials and module paths; use the embedded
+Runtime for a dimension change that needs a new table or collection. A
+reindex into a fixed-dimension store with other dimensions fails with
+`409` `vector_dimension_mismatch` and guidance instead of writing partial
+batches. Scanning a PostgreSQL table or Qdrant collection that does not
+exist fails explicitly; the scan never creates it.
+
+### `POST /v1/documents/prune-tombstones`
+
+Prunes tombstones older than the configured store retention window
+(`tombstone_retention_seconds`, default 30 days; built-in stores also
+prune automatically on writes). An optional `options` object overrides
+the window for this call with `retention_seconds` (zero prunes every
+timestamped tombstone) and may pin `now_epoch_seconds`. Tombstones
+recorded before timestamps existed gain a deletion time and count as
+`backfilled` instead of being dropped. A store without tombstone
+pruning fails with `400` `tombstone_prune_unsupported`.
+
+```json
+{"options":{"retention_seconds":2592000}}
+```
+
+```json
+{"pruned":2,"backfilled":0}
+```
+
 ### `POST /v1/retrieve`
 
 Accepts a non-empty `query` and a `limit` integer from 1 to 100. An optional
 `filter` object restricts results by metadata equality (string, finite
 number, or boolean values); invalid filters fail with `400`, and a store
 without metadata-filter support fails explicitly with
-`metadata_filter_unsupported` instead of ignoring the filter. Results retain
+`metadata_filter_unsupported` instead of ignoring the filter. An optional
+finite `min_score` keeps only results scoring at least that much in the
+store's own score scale (inclusive); a store without declared min-score
+support fails with `400` `min_score_unsupported`. Unknown fields are
+rejected with `400` instead of being ignored. A query whose
+embedding dimensions do not match the store fails with `409`
+`vector_dimension_mismatch`, naming the status and reindex endpoints as
+the repair path after an embedding model change. Results retain
 the configured VectorStore's relevance order and include the document metadata
 and adapter-defined score.
 
 ```json
-{"query":"What does Aither provide?","limit":5,"filter":{"source":"guide"}}
+{"query":"What does Aither provide?","limit":5,"filter":{"source":"guide"},"min_score":0.5}
 ```
 
 ```json
@@ -358,9 +431,9 @@ The service responds with `400` for malformed JSON, invalid fields, or an
 untrusted `Host`; `401` for a missing or invalid bearer token when
 authentication is enabled; `404` for unknown routes; `405` for unsupported
 methods; `408` when reading headers or a request body times out or a provider
-operation exceeds its deadline; `409` when indexed embeddings do not match the
-VectorStore's existing dimensions or the in-memory store has reached its
-document capacity; `413` when the request body exceeds 1 MiB; `415` for a
+operation exceeds its deadline; `409` when indexed embeddings do not match a
+fixed-dimension VectorStore, the in-memory store has reached its document
+capacity, or an embedding migration cannot proceed as configured; `413` when the request body exceeds 1 MiB; `415` for a
 non-JSON content type; `431` when request headers exceed 16 KiB; `502` for chat
 or embedding-provider errors; `503` when a provider is unavailable, readiness
 fails, a worker queue is full, or the active request limit is reached; and
@@ -406,7 +479,13 @@ Runtime operations.
 Set `AITHER_EMBEDDING_PROVIDER=openai` to use OpenAI embeddings. Its base URL
 defaults to `https://api.openai.com/v1`; provide `AITHER_EMBEDDING_API_KEY` or
 `AITHER_EMBEDDING_API_KEY_FILE`. The provider uses the OpenAI Embeddings API
-and reorders batch results to match the input order.
+and reorders batch results to match the input order. Set
+`AITHER_EMBEDDING_PROVIDER=openai_compatible` with
+`AITHER_EMBEDDING_BASE_URL` pointing at a compatible server (for example a
+local llama.cpp or vLLM endpoint) to use its Embeddings API instead; the API
+key is optional there and readiness checks the server's `GET /models` list.
+See [providers](/docs/providers/#openai-compatible) for the response shapes the
+compatible adapter accepts.
 
 Chat is optional. Set `AITHER_CHAT_MODEL` to enable it. When set,
 `AITHER_CHAT_PROVIDER` defaults to `ollama` and `AITHER_CHAT_BASE_URL` defaults

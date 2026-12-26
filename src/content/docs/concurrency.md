@@ -304,7 +304,7 @@ sanity bound on thread creation; provider quotas, rate limits, and file
 descriptors bound real deployments earlier, and `provider_limits` can cap a
 single provider below the pool size. The measurements behind these defaults,
 including why multiplexed provider I/O was not adopted, are in
-[performance](/docs/performance). `max_in_flight` is also the maximum number of
+[performance](/docs/performance/). `max_in_flight` is also the maximum number of
 tasks submitted to the native pool; `max_queued` remains the scheduler's additional waiting
 capacity. The sum of those two limits and `max_pending_events` are each capped
 at 65,536. The pool is created on the first active stream and released by
@@ -452,7 +452,7 @@ measurement is the capacity characterization harness in
 a controlled loopback provider and records RSS, latency percentiles,
 throughput, saturation, overload backpressure, recovery, and
 cancellation cost; results and limits are in
-[performance.md](/docs/performance).
+[performance.md](/docs/performance/).
 
 The largest successful scales in a report are a machine-specific measurement,
 not portable defaults or a universal support guarantee. No CI timing
@@ -462,7 +462,7 @@ threshold is set until a stable cross-run baseline exists.
 
 The latest local Windows run with Lua 5.5.1 produced the following Lua-heap
 measurements. The reproducible matrix and full scenario values are in
-[performance.md](/docs/performance):
+[performance.md](/docs/performance/):
 
 | Scenario | Aitherons | Retained Lua heap | Approx. bytes per Aitheron |
 |---|---:|---:|---:|
