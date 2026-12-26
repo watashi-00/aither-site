@@ -109,7 +109,7 @@ try {
       <p class="sub">Stated plainly, so you can rule it out fast if it is not your shape of problem.</p>
       <div class="not-list">
         <div class="card"><strong>Not a model server</strong><span>It ships no weights and runs no inference. It connects your application to providers, local or cloud.</span></div>
-        <div class="card"><strong>Not a Python sidecar</strong><span>The runtime embeds in your process. Native dependencies for Windows x86_64, Linux x86_64 and ARM64, and macOS arm64 are bundled with the SDKs.</span></div>
+        <div class="card"><strong>Not a Python sidecar</strong><span>The runtime embeds in your process. The published 0.8.0 SDKs bundle native libraries for Windows x86_64, Linux x86_64 and ARM64, and macOS arm64; macOS Intel is not built.</span></div>
         <div class="card"><strong>Not a prompt string library</strong><span>Agent lifecycle, tool calls, streaming, retrieval, persistence, and provider resilience are runtime concerns, shared across languages.</span></div>
       </div>
     </section>
@@ -126,15 +126,15 @@ try {
     </section>
 
     <section class="block">
-      <h2>Built for production behavior</h2>
+      <h2>Implemented once in the runtime</h2>
       <p class="sub">The parts that usually get rewritten per project, implemented once in the shared runtime.</p>
       <div class="grid">
         <div class="card"><h3>Provider resilience</h3><p>Retry with jitter, circuit breaker, rate limiting, and ordered fallback chains, configured once and honored by every SDK. <a href="/docs/providers/">Providers guide</a></p></div>
         <div class="card"><h3>Testable agents</h3><p>A fake provider, record and replay, and eval scenarios let agent behavior be tested offline and deterministically. <a href="/docs/testing/">Testing guide</a></p></div>
         <div class="card"><h3>Hardened parsers</h3><p>The hand-written HTTP parser, JSON codec, and native shim value tree are fuzzed in CI with committed seed corpora. <a href="/docs/fuzzing/">Fuzzing</a></p></div>
-        <div class="card"><h3>Streaming and tools</h3><p>Token streaming and tool loops with the same semantics in Java and JavaScript, including cancellation that reaches the transport.</p></div>
+        <div class="card"><h3>Streaming and tools</h3><p>Token streaming and tool loops with the same semantics in Java and JavaScript, including stream cancellation.</p></div>
         <div class="card"><h3>Retrieval and persistence</h3><p>Embeddings, vector stores, and SQL-backed persistence behind runtime contracts instead of per-app glue. <a href="/docs/retrieval/">Retrieval</a></p></div>
-        <div class="card"><h3>Small native footprint</h3><p>Stripped, release-built native libraries. The Java bridge links no OpenSSL; TLS lives only in the transport module.</p></div>
+        <div class="card"><h3>Checked native packaging</h3><p>Packaged Linux native libraries are stripped during packaging, and a packaging check fails if the Java bridge defines OpenSSL symbols: TLS lives only in the transport module.</p></div>
       </div>
     </section>
 
