@@ -83,7 +83,7 @@ function rewriteLinks(markdown, sourcePath) {
     const [file, anchor] = target.split("#");
     const resolved = path.posix.normalize(path.posix.join(dir, file));
     const doc = DOCS.find(([, source]) => source === resolved);
-    if (doc) return `](/docs/${doc[0]}${anchor ? `#${anchor}` : ""})`;
+    if (doc) return `](/docs/${doc[0]}/${anchor ? `#${anchor}` : ""})`;
     return `](https://github.com/${REPO}/blob/${REF}/${resolved}${anchor ? `#${anchor}` : ""})`;
   });
 }

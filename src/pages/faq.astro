@@ -12,7 +12,7 @@ const faqs = [
     through typed SDKs over one shared runtime with a Lua core and a
     native layer. It ships no model weights and runs no inference: it
     connects your application to local or cloud providers. There is
-    also a standalone <a href="/docs/service">service mode</a> over
+    also a standalone <a href="/docs/service/">service mode</a> over
     HTTP, distributed as a Docker image, for when embedding is not the
     shape you want.`,
   },
@@ -29,7 +29,7 @@ const faqs = [
     314. It loses on resident creation time and per-turn overhead
     against the JVM contenders, and on RSS and throughput against
     LangChain Python. The full table, conditions and losses are on
-    the <a href="/benchmarks">benchmarks page</a>. If you only need
+    the <a href="/benchmarks/">benchmarks page</a>. If you only need
     Spring integration, Aither also ships optional Spring AI adapters
     and a Spring Boot starter.`,
   },
@@ -49,7 +49,7 @@ const faqs = [
     possible through the extension contract. Provider resilience is
     part of the runtime: retry with jitter, circuit breaker, rate
     limiting and ordered fallback chains, configured once and honored
-    by every SDK. See the <a href="/docs/providers">providers
+    by every SDK. See the <a href="/docs/providers/">providers
     guide</a>.`,
   },
   {
@@ -59,7 +59,7 @@ const faqs = [
     harness. Agent behavior, tool loops and failure paths can be
     tested offline and deterministically against live-provider
     semantics, without a network or a model bill. See the
-    <a href="/docs/testing">testing guide</a>.`,
+    <a href="/docs/testing/">testing guide</a>.`,
   },
   {
     q: "How much memory does each resident conversation cost?",
@@ -69,7 +69,7 @@ const faqs = [
     per resident during creation is higher than LangChain Python,
     because JVM heap and allocator arenas expand during the churn and
     are not all returned. Both numbers, and the conditions, are on
-    the <a href="/benchmarks">benchmarks page</a>.`,
+    the <a href="/benchmarks/">benchmarks page</a>.`,
   },
   {
     q: "Which platforms are supported?",
@@ -97,7 +97,7 @@ const faqs = [
     path uses a built-in client written for the runtime over its
     native transport, so there is no external Lua dependency to
     install. See
-    <a href="/docs/persistence">persistence and retrieval
+    <a href="/docs/persistence/">persistence and retrieval
     stores</a>.`,
   },
   {
@@ -105,7 +105,7 @@ const faqs = [
     a: `Aither is in the 0.x stage: the surface is usable and tested,
     and breaking changes are still possible between minor versions.
     That is stated policy, not an accident; the
-    <a href="/docs/sdk-contract">SDK contract</a> describes current
+    <a href="/docs/sdk-contract/">SDK contract</a> describes current
     behavior and the compatibility guarantees intended from 1.0.
     Pin an exact version and read the changelog before upgrading.`,
   },
@@ -144,7 +144,7 @@ const faqSchema = {
       <p class="sub">
         What Aither is, how it compares to Spring AI and LangChain, and
         where its limits are. Numbers come from the
-        <a href="/benchmarks">published benchmarks</a>; anything not
+        <a href="/benchmarks/">published benchmarks</a>; anything not
         measured is stated as policy or design, not as a result.
       </p>
     </section>
