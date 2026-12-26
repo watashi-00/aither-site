@@ -90,10 +90,13 @@ const faqs = [
   {
     q: "How does persistence work? Does it need PostgreSQL?",
     a: `No. Conversation sessions and vector documents are separate
-    contracts, each optional. Backends include PostgreSQL with
-    pgvector, Qdrant and SQLite. The PostgreSQL path uses a built-in
-    client written for the runtime over its native transport, so
-    there is no external Lua dependency to install. See
+    contracts, each optional. The built-in backends are in-memory,
+    PostgreSQL with pgvector, and Qdrant. There is no built-in SQLite
+    backend: a first-party SQLite adapter is deferred, and SQLite is
+    only reachable today through a custom provider. The PostgreSQL
+    path uses a built-in client written for the runtime over its
+    native transport, so there is no external Lua dependency to
+    install. See
     <a href="/docs/persistence">persistence and retrieval
     stores</a>.`,
   },

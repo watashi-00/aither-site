@@ -30,7 +30,7 @@ const DOCS = [
   ["concurrency", "docs/concurrency.md", "Concurrency",
     "Concurrency in the Aither embeddable LLM runtime: many resident conversations in one process, worker pools, cancellation and overload behavior."],
   ["persistence", "docs/persistence.md", "Persistence and retrieval stores",
-    "Persistence for LLM agents in Aither: conversation sessions and vector documents in PostgreSQL with pgvector, Qdrant or SQLite, with a built-in PostgreSQL client."],
+    "Persistence for LLM agents in Aither: conversation sessions and vector documents in memory, PostgreSQL with pgvector, or Qdrant, with a built-in PostgreSQL client."],
   ["retrieval", "docs/retrieval.md", "Retrieval",
     "Retrieval augmented generation in Aither: embeddings, vector store contracts and indexing shared across the Java and JavaScript SDKs."],
   ["extensions", "docs/extensions.md", "Lua extensions",
