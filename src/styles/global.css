@@ -35,13 +35,15 @@ header.site .wrap { display: flex; align-items: center; height: 64px; }
 .logo { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font: 700 21px var(--display); }
 .logo:hover { text-decoration: none; }
 .logo .mark { width: 13px; height: 13px; background: var(--accent); transform: rotate(45deg); }
-nav.main { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+nav.main { display: flex; align-items: center; gap: 4px; margin-left: 12px; }
 nav.main a { color: var(--muted); font-size: 15px; padding: 6px 12px; border-radius: 6px; }
 nav.main a:hover, nav.main a[aria-current] { color: var(--text); background: var(--surface); text-decoration: none; }
 nav.main .nav-github { color: var(--text); border: 1px solid var(--border); margin-left: 8px; }
-.menu-toggle { display: none; margin-left: auto; background: none; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 14px; font: 600 14px var(--sans); cursor: pointer; }
-@media (max-width: 760px) {
-  .menu-toggle { display: block; }
+.menu-toggle { display: none; background: none; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 14px; font: 600 14px var(--sans); cursor: pointer; }
+@media (max-width: 900px) {
+  .menu-toggle { display: block; margin-left: 8px; }
+  .search-open { margin-left: auto; }
+  .search-open kbd { display: none; }
   nav.main { display: none; position: absolute; top: 64px; left: 0; right: 0; flex-direction: column; align-items: stretch; padding: 12px 24px 20px; background: var(--bg); border-bottom: 1px solid var(--border); }
   nav.main.open { display: flex; }
   nav.main a { padding: 10px 12px; }
@@ -82,6 +84,27 @@ footer.site nav a:hover { color: var(--text); }
 .topology figcaption { margin-top: 12px; font-size: 13.5px; color: var(--muted); text-align: center; }
 @media (max-width: 960px) { .hero { grid-template-columns: minmax(0, 1fr); padding-block: 48px 56px; } }
 @media (max-width: 500px) { .providers { grid-template-columns: 1fr 1fr; } .process pre { font-size: 11.5px; padding: 16px; } }
+@media (max-width: 360px) { .process pre { font-size: 10px; padding: 12px; } }
+
+.code-narrow { display: none; }
+@media (max-width: 600px) { .code-wide { display: none; } .code-narrow { display: block; } }
+
+/* Documentation search */
+.search-open { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; padding: 6px 12px; font: 500 14px var(--sans); color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.search-open:hover { color: var(--text); border-color: var(--muted); }
+.search-open kbd { font: 12px var(--mono); padding: 0 6px; border: 1px solid var(--border); border-radius: 4px; }
+dialog.search { width: min(640px, calc(100vw - 24px)); max-height: min(70vh, 620px); margin: 10vh auto auto; padding: 0; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: auto; }
+dialog.search::backdrop { background: rgba(13, 13, 13, 0.8); }
+.search-bar { position: sticky; top: 0; display: flex; gap: 8px; padding: 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.search-bar input { flex: 1; min-width: 0; padding: 10px 12px; font: 16px var(--sans); color: var(--text); background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; }
+.search-close { font: 600 13px var(--sans); color: var(--muted); background: none; border: 0; cursor: pointer; }
+.search-status { margin: 0; padding: 0 16px; color: var(--muted); }
+.search-status:not(:empty) { padding-block: 16px; }
+.search-results { list-style: none; }
+.search-results a { display: block; padding: 12px 16px; color: var(--text); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.search-results a:hover, .search-results a:focus-visible { background: var(--surface-2); text-decoration: none; outline-offset: -2px; }
+.search-results span { display: block; font-size: 13.5px; color: var(--muted); }
+.search-results mark { background: none; color: var(--accent); font-weight: 650; }
 
 /* Copy buttons */
 .copy-box { position: relative; min-width: 0; }

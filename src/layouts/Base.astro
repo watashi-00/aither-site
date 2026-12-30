@@ -3,6 +3,7 @@ import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/jetbrains-mono";
 import "../styles/global.css";
+import Search from "../components/Search.astro";
 
 interface Props {
   title: string;
@@ -74,6 +75,7 @@ const jsonLd = {
     <header class="site">
       <div class="wrap">
         <a class="logo" href="/"><span class="mark" aria-hidden="true"></span>Aither</a>
+        <Search />
         <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav">Menu</button>
         <nav class="main" id="main-nav" aria-label="Main">
           {nav.map(([href, label]) => (
