@@ -36,9 +36,44 @@ try {
     runtime.close();
 }`;
 
+// Narrow screens get the same calls with lines that fit without scrolling.
+const jsShort = `import { createRuntime }
+  from "@aither-runtime/sdk-js";
+
+const runtime = await createRuntime({
+  chat: {
+    provider: "ollama",
+    model: "llama3.2:latest"
+  }
+});
+try {
+  await runtime.start();
+  const reply = await runtime.chat([
+    { role: "user", content: "Hi" }
+  ]);
+  console.log(reply.message.content);
+} finally {
+  await runtime.close();
+}`;
+
+const javaShort = `AitherRuntime runtime = AitherRuntime
+    .builder()
+    .chatProvider("ollama",
+        "llama3.2:latest")
+    .build()
+    .start();
+try {
+    ChatResponse reply = runtime.chat(
+        List.of(ChatMessage.user("Hi")));
+    System.out.println(
+        reply.message().content());
+} finally {
+    runtime.close();
+}`;
+
 const examples = [
-  { id: "js", label: "TypeScript", lang: "javascript" as const, code: jsExample },
-  { id: "java", label: "Java", lang: "java" as const, code: javaExample },
+  { id: "js", label: "TypeScript", lang: "javascript" as const, code: jsExample, short: jsShort },
+  { id: "java", label: "Java", lang: "java" as const, code: javaExample, short: javaShort },
 ];
 const installs = [
   ["npm", "npm install @aither-runtime/sdk-js"],
@@ -85,7 +120,8 @@ const charts = homeMetrics.map((metric) => {
         </div>
         {examples.map((example, i) => (
           <div role="tabpanel" id={`panel-${example.id}`} aria-labelledby={`tab-${example.id}`} data-panel={example.id} hidden={i !== 0}>
-            <Code code={example.code} lang={example.lang} theme={codeTheme} />
+            <div class="code-wide"><Code code={example.code} lang={example.lang} theme={codeTheme} /></div>
+            <div class="code-narrow"><Code code={example.short} lang={example.lang} theme={codeTheme} /></div>
           </div>
         ))}
         <div class="runtime">

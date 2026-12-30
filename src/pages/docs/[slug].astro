@@ -33,14 +33,14 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
         ))}
       </nav>
     </details>
-    <article class="prose">
+    <article class="prose" data-pagefind-body>
       <h1>{doc.data.title}</h1>
       <Content />
-      <nav class="pager" aria-label="Adjacent pages">
+      <nav class="pager" data-pagefind-ignore aria-label="Adjacent pages">
         {previous && <a href={`/docs/${previous.id}/`}><span>Previous</span>{previous.data.title}</a>}
         {next && <a class="next" href={`/docs/${next.id}/`}><span>Next</span>{next.data.title}</a>}
       </nav>
-      <p class="source-link">
+      <p class="source-link" data-pagefind-ignore>
         Source: <a href={`https://github.com/watashi-00/Aither/blob/main/${doc.data.source}`}>{doc.data.source}</a>
         in the main repository. Edits happen there; this page is generated from it.
       </p>
