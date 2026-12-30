@@ -1,6 +1,9 @@
 ---
 import Base from "../layouts/Base.astro";
 import data from "../data/github.json";
+import { Code } from "astro:components";
+import { codeTheme } from "../lib/code-theme";
+import { benchRows, homeMetrics } from "../data/bench";
 
 const latest = data.releases[0];
 const topContributors = data.contributors.slice(0, 6);
@@ -32,144 +35,186 @@ try {
 } finally {
     runtime.close();
 }`;
+
+const examples = [
+  { id: "js", label: "TypeScript", lang: "javascript" as const, code: jsExample },
+  { id: "java", label: "Java", lang: "java" as const, code: javaExample },
+];
+const installs = [
+  ["npm", "npm install @aither-runtime/sdk-js"],
+  ["Maven", "io.github.watashi-00:aither-sdk"],
+  ["Docker", "docker pull watashi00/aither"],
+];
+const charts = homeMetrics.map((metric) => {
+  const bars = benchRows.map((row) => {
+    const text = row[metric.column];
+    const value = text === "n/a" ? null : Number(text.replaceAll(",", ""));
+    return { name: row[0], text, value };
+  });
+  const max = Math.max(...bars.map((bar) => bar.value ?? 0));
+  return { ...metric, bars: bars.map((bar) => ({ ...bar, width: ((bar.value ?? 0) / max) * 100 })) };
+});
 ---
 
 <Base title="Aither: embeddable LLM runtime for Java and TypeScript" description="Embeddable LLM runtime for Java and TypeScript: chat, streaming, tools, embeddings and RAG in your own process, with no Python sidecar.">
-  <div class="wrap">
-    <section class="hero">
-      <h1>Run AI inside your application, <span class="accent">in the language you already use.</span></h1>
+  <section class="hero wrap">
+    <div class="hero-copy">
+      <h1>Run AI inside your application, in the language you already use.</h1>
       <p class="lede">
         Aither is an embeddable LLM runtime: chat, streaming, tool
         calls, embeddings, and retrieval inside your own process, through
         typed Java and TypeScript SDKs over one shared runtime. No Python
-        sidecar, no model weights shipped. It connects to local or cloud
-        providers such as Ollama, OpenAI-compatible APIs, and Anthropic.
+        sidecar, no model weights shipped.
       </p>
-      <div class="install">
-        <div class="card">
-          <div class="label">JavaScript / TypeScript</div>
-          <code>npm install @aither-runtime/sdk-js</code>
-        </div>
-        <div class="card">
-          <div class="label">Java, Maven</div>
-          <code>io.github.watashi-00:aither-sdk</code>
-        </div>
-        <div class="card">
-          <div class="label">Docker, standalone service</div>
-          <code>docker pull watashi00/aither</code>
-          <p class="install-note">Runs the <a href="/docs/service/">service mode</a> with the shipped Compose file. Image on <a href="https://hub.docker.com/r/watashi00/aither">Docker Hub</a>.</p>
-        </div>
-      </div>
       <div class="cta-row">
         <a class="button primary" href="/docs/">Read the docs</a>
-        <a class="button" href="https://github.com/watashi-00/Aither">GitHub</a>
-        {latest && <a class="button" href={latest.url}>Latest release {latest.tag}</a>}
+        <a class="button" href="https://github.com/watashi-00/Aither">View on GitHub</a>
+        {latest && <a class="release-link" href={latest.url}>Latest release {latest.tag}</a>}
       </div>
-    </section>
+    </div>
 
-    <section class="block bench-summary">
-      <h2>Measured, not claimed</h2>
-      <p class="sub">
-        Aither against Spring AI, LangChain4j and LangChain Python, same
-        fake provider, 10,000 resident conversations, measured
-        2026-12-21. The full table,
-        conditions and the rows Aither loses are on the
-        <a href="/benchmarks/">benchmarks page</a>.
-      </p>
-      <div class="bench-cards">
-        <a class="card bench-card" href="/benchmarks/">
-          <span class="bench-number">418 B</span>
-          <span class="bench-label">Java heap per resident</span>
-          <span class="bench-context">Spring AI measured 1,841 B, LangChain4j 1,116 B.</span>
-        </a>
-        <a class="card bench-card" href="/benchmarks/">
-          <span class="bench-number">207.8 MiB</span>
-          <span class="bench-label">RSS, 10,000 residents</span>
-          <span class="bench-context">Lowest of the JVM contenders, Spring AI 353.2 MiB.</span>
-        </a>
-        <a class="card bench-card" href="/benchmarks/">
-          <span class="bench-number">146 ms</span>
-          <span class="bench-label">Init</span>
-          <span class="bench-context">Spring AI 825 ms, LangChain4j 407 ms.</span>
-        </a>
-        <a class="card bench-card" href="/benchmarks/">
-          <span class="bench-number">418 req/s</span>
-          <span class="bench-label">Concurrent throughput</span>
-          <span class="bench-context">At concurrency 64, Spring AI 233, LangChain4j 314.</span>
-        </a>
-        <a class="card bench-card" href="/benchmarks/">
-          <span class="bench-number">70.6 MiB</span>
-          <span class="bench-label">RSS at startup</span>
-          <span class="bench-context">Lowest of the four contenders measured.</span>
-        </a>
+    <figure class="topology" data-tabs>
+      <div class="process">
+        <div class="process-bar">
+          <span>Your process</span>
+          <div class="tabs" role="tablist" aria-label="SDK language">
+            {examples.map((example, i) => (
+              <button type="button" role="tab" id={`tab-${example.id}`} aria-controls={`panel-${example.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1} data-tab={example.id}>{example.label}</button>
+            ))}
+          </div>
+        </div>
+        {examples.map((example, i) => (
+          <div role="tabpanel" id={`panel-${example.id}`} aria-labelledby={`tab-${example.id}`} data-panel={example.id} hidden={i !== 0}>
+            <Code code={example.code} lang={example.lang} theme={codeTheme} />
+          </div>
+        ))}
+        <div class="runtime">
+          <strong>Aither Runtime</strong>
+          <span>Lua core and native layer, shared by both SDKs</span>
+        </div>
       </div>
-    </section>
+      <div class="wire" aria-hidden="true"></div>
+      <ul class="providers" aria-label="Providers outside your process">
+        <li>Ollama</li>
+        <li>OpenAI</li>
+        <li>OpenAI-compatible</li>
+        <li>Anthropic</li>
+      </ul>
+      <figcaption>The only thing outside your process is the model provider, local or cloud.</figcaption>
+    </figure>
+  </section>
 
-    <section class="block">
-      <h2>What Aither is not</h2>
-      <p class="sub">Stated plainly, so you can rule it out fast if it is not your shape of problem.</p>
-      <div class="not-list">
-        <div class="card"><strong>Not a model server</strong><span>It ships no weights and runs no inference. It connects your application to providers, local or cloud.</span></div>
-        <div class="card"><strong>Not a Python sidecar</strong><span>The runtime embeds in your process. The published 0.8.0 SDKs bundle native libraries for Windows x86_64, Linux x86_64 and ARM64, and macOS arm64; macOS Intel is not built.</span></div>
-        <div class="card"><strong>Not a prompt string library</strong><span>Agent lifecycle, tool calls, streaming, retrieval, persistence, and provider resilience are runtime concerns, shared across languages.</span></div>
+  <div class="installs-band">
+    <dl class="wrap installs">
+      {installs.map(([name, command]) => (
+        <div>
+          <dt>{name}</dt>
+          <dd><pre data-copy><code>{command}</code></pre></dd>
+        </div>
+      ))}
+    </dl>
+    <p class="wrap installs-note">The Docker image runs the <a href="/docs/service/">service mode</a> with the shipped Compose file.</p>
+  </div>
+
+  <div class="wrap">
+    <section class="block split" data-tabs>
+      <div>
+        <h2>Measured, not claimed</h2>
+        <p class="sub">
+          Aither against Spring AI, LangChain4j and LangChain Python, same
+          fake provider, 10,000 resident conversations, measured
+          2026-12-21. The full table, conditions and the rows Aither loses
+          are on the <a href="/benchmarks/">benchmarks page</a>.
+        </p>
+        <div class="metric-tabs" role="tablist" aria-label="Benchmark metric">
+          {charts.map((chart, i) => (
+            <button type="button" role="tab" id={`tab-${chart.id}`} aria-controls={`panel-${chart.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1} data-tab={chart.id}>{chart.label}</button>
+          ))}
+        </div>
       </div>
-    </section>
-
-    <section class="block">
-      <h2>Quickstart</h2>
-      <p class="sub">The same runtime and configuration shape from both SDKs. A local Ollama model is enough to try it.</p>
-      <div class="tabs" role="tablist">
-        <button role="tab" aria-selected="true" data-tab="js">JavaScript</button>
-        <button role="tab" aria-selected="false" data-tab="java">Java</button>
-      </div>
-      <pre class="code" data-panel="js"><code>{jsExample}</code></pre>
-      <pre class="code" data-panel="java" hidden><code>{javaExample}</code></pre>
-    </section>
-
-    <section class="block">
-      <h2>Implemented once in the runtime</h2>
-      <p class="sub">The parts that usually get rewritten per project, implemented once in the shared runtime.</p>
-      <div class="grid">
-        <div class="card"><h3>Provider resilience</h3><p>Retry with jitter, circuit breaker, rate limiting, and ordered fallback chains, configured once and honored by every SDK. <a href="/docs/providers/">Providers guide</a></p></div>
-        <div class="card"><h3>Testable agents</h3><p>A fake provider, record and replay, and eval scenarios let agent behavior be tested offline and deterministically. <a href="/docs/testing/">Testing guide</a></p></div>
-        <div class="card"><h3>Hardened parsers</h3><p>The hand-written HTTP parser, JSON codec, and native shim value tree are fuzzed in CI with committed seed corpora. <a href="/docs/fuzzing/">Fuzzing</a></p></div>
-        <div class="card"><h3>Streaming and tools</h3><p>Token streaming and tool loops with the same semantics in Java and JavaScript, including stream cancellation.</p></div>
-        <div class="card"><h3>Retrieval and persistence</h3><p>Embeddings, vector stores, and SQL-backed persistence behind runtime contracts instead of per-app glue. <a href="/docs/retrieval/">Retrieval</a></p></div>
-        <div class="card"><h3>Checked native packaging</h3><p>Packaged Linux native libraries are stripped during packaging, and a packaging check fails if the Java bridge defines OpenSSL symbols: TLS lives only in the transport module.</p></div>
-      </div>
-    </section>
-
-    <section class="block">
-      <h2>Evaluating Aither?</h2>
-      <p class="sub">
-        How it differs from Spring AI and LangChain, what it costs per
-        resident conversation, which platforms and providers are
-        supported, and what the 0.x stage means for API stability. The
-        <a href="/faq/">FAQ</a> answers the questions that come up first,
-        with the limits stated.
-      </p>
-    </section>
-
-    <section class="block">
-      <h2>Project status</h2>
-      <p class="sub">
-        Aither is in the 0.x stage: the surface is usable and tested, and
-        breaking changes are still possible between minor versions.
-        <span id="milestone-status" hidden={!milestone}>
-          {" "}Current milestone: <a id="milestone-link" href={milestone?.url}>{milestone?.title}</a>{" "}
-          (<span id="milestone-closed">{milestone?.closedIssues}</span> closed,{" "}
-          <span id="milestone-open">{milestone?.openIssues}</span> open).
-        </span>
-      </p>
-      <div class="people">
-        {topContributors.map((person) => (
-          <a class="person" href={person.url}>
-            <img src={person.avatar} alt="" width="44" height="44" />
-            <span>{person.login}<br /><span class="meta">{person.contributions} contributions</span></span>
-          </a>
+      <div class="chart">
+        {charts.map((chart, i) => (
+          <div role="tabpanel" id={`panel-${chart.id}`} aria-labelledby={`tab-${chart.id}`} data-panel={chart.id} hidden={i !== 0}>
+            <p class="chart-title">{chart.label} ({chart.unit}). {chart.better}</p>
+            <ul>
+              {chart.bars.map((bar, row) => (
+                <li class={row === 0 ? "ours" : undefined}>
+                  <span class="bar-name">{bar.name}</span>
+                  <span class="bar-value">{bar.text}</span>
+                  <span class="bar-track"><span class="bar-fill" style={`width:${bar.width}%`}></span></span>
+                </li>
+              ))}
+            </ul>
+            <p class="chart-note">{chart.note}</p>
+          </div>
         ))}
       </div>
-      <p class="sub" style="margin-top:20px"><a href="/contributors/">All contributors</a> · <a href="/changelog/">Changelog</a></p>
+    </section>
+
+    <section class="block split">
+      <div>
+        <h2>Implemented once in the runtime</h2>
+        <p class="sub">The parts that usually get rewritten per project, implemented once in the shared runtime.</p>
+      </div>
+      <dl class="features">
+        <div><dt>Provider resilience</dt><dd>Retry with jitter, circuit breaker, rate limiting, and ordered fallback chains, configured once and honored by every SDK. <a href="/docs/providers/">Providers guide</a></dd></div>
+        <div><dt>Streaming and tools</dt><dd>Token streaming and tool loops with the same semantics in Java and JavaScript, including stream cancellation.</dd></div>
+        <div><dt>Retrieval and persistence</dt><dd>Embeddings, vector stores, and SQL-backed persistence behind runtime contracts instead of per-app glue. <a href="/docs/retrieval/">Retrieval guide</a></dd></div>
+        <div><dt>Testable agents</dt><dd>A fake provider, record and replay, and eval scenarios let agent behavior be tested offline and deterministically. <a href="/docs/testing/">Testing guide</a></dd></div>
+        <div><dt>Hardened parsers</dt><dd>The hand-written HTTP parser, JSON codec, and native shim value tree are fuzzed in CI with committed seed corpora. <a href="/docs/fuzzing/">Fuzzing guide</a></dd></div>
+        <div><dt>Checked native packaging</dt><dd>Packaged Linux native libraries are stripped during packaging, and a packaging check fails if the Java bridge defines OpenSSL symbols: TLS lives only in the transport module.</dd></div>
+      </dl>
+    </section>
+
+    <section class="block split">
+      <div>
+        <h2>What Aither is not</h2>
+        <p class="sub">Stated plainly, so you can rule it out fast if it is not your shape of problem.</p>
+      </div>
+      <dl class="features not">
+        <div><dt>Not a model server</dt><dd>It ships no weights and runs no inference. It connects your application to providers, local or cloud.</dd></div>
+        <div><dt>Not a Python sidecar</dt><dd>The runtime embeds in your process. The published 0.8.0 SDKs bundle native libraries for Windows x86_64, Linux x86_64 and ARM64, and macOS arm64; macOS Intel is not built.</dd></div>
+        <div><dt>Not a prompt string library</dt><dd>Agent lifecycle, tool calls, streaming, retrieval, persistence, and provider resilience are runtime concerns, shared across languages.</dd></div>
+      </dl>
+    </section>
+
+    <section class="block split">
+      <div>
+        <h2>Project status</h2>
+        <p class="sub">
+          Aither is in the 0.x stage: the surface is usable and tested, and
+          breaking changes are still possible between minor versions.
+        </p>
+      </div>
+      <div>
+        <p id="milestone-status" class="milestone" hidden={!milestone}>
+          Current milestone: <a id="milestone-link" href={milestone?.url}>{milestone?.title}</a>{" "}
+          (<span id="milestone-closed">{milestone?.closedIssues}</span> closed,{" "}
+          <span id="milestone-open">{milestone?.openIssues}</span> open).
+        </p>
+        <ul class="people">
+          {topContributors.map((person) => (
+            <li><a class="person" href={person.url}>
+              <img src={person.avatar} alt="" width="40" height="40" loading="lazy" />
+              <span>{person.login}<span class="meta">{person.contributions} contributions</span></span>
+            </a></li>
+          ))}
+        </ul>
+        <p class="more"><a href="/contributors/">All contributors</a><a href="/changelog/">Changelog</a></p>
+      </div>
+    </section>
+
+    <section class="closing">
+      <h2>Evaluating Aither?</h2>
+      <p>
+        How it differs from Spring AI and LangChain, what it costs per
+        resident conversation, which platforms and providers are
+        supported, and what the 0.x stage means for API stability.
+      </p>
+      <div class="cta-row">
+        <a class="button primary" href="/docs/quickstart/">Start with the quickstart</a>
+        <a class="button" href="/faq/">Read the FAQ</a>
+      </div>
     </section>
   </div>
 
@@ -260,48 +305,27 @@ try {
         });
     })();
 
-    const tabs = document.querySelectorAll("[data-tab]");
-    const panels = document.querySelectorAll("[data-panel]");
-    tabs.forEach((tab) => {
-      tab.addEventListener("click", () => {
-        tabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
-        panels.forEach((panel) => {
-          panel.hidden = panel.dataset.panel !== tab.dataset.tab;
+    // Each [data-tabs] group drives its own panels.
+    document.querySelectorAll("[data-tabs]").forEach((group) => {
+      const tabs = [...group.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+      const panels = group.querySelectorAll<HTMLElement>("[data-panel]");
+      const select = (tab: HTMLButtonElement) => {
+        tabs.forEach((t) => {
+          t.setAttribute("aria-selected", String(t === tab));
+          t.tabIndex = t === tab ? 0 : -1;
+        });
+        panels.forEach((panel) => (panel.hidden = panel.dataset.panel !== tab.dataset.tab));
+      };
+      tabs.forEach((tab, index) => {
+        tab.addEventListener("click", () => select(tab));
+        tab.addEventListener("keydown", (event) => {
+          const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+          if (!step) return;
+          const next = tabs[(index + step + tabs.length) % tabs.length];
+          select(next);
+          next.focus();
         });
       });
     });
   </script>
 </Base>
-
-<style>
-  .bench-summary { padding-top: 8px; }
-  .bench-cards {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 16px;
-  }
-  @media (max-width: 1020px) { .bench-cards { grid-template-columns: repeat(3, 1fr); } }
-  @media (max-width: 640px) { .bench-cards { grid-template-columns: repeat(2, 1fr); } }
-  @media (max-width: 420px) { .bench-cards { grid-template-columns: 1fr; } }
-  .bench-card { display: block; }
-  .bench-card:hover { border-color: var(--accent); text-decoration: none; }
-  .bench-number {
-    display: block;
-    font-size: 30px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--accent);
-    margin-bottom: 6px;
-    white-space: nowrap;
-  }
-  .bench-label {
-    display: block;
-    font-size: 13px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text);
-    margin-bottom: 8px;
-  }
-  .bench-context { display: block; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
-</style>

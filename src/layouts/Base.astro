@@ -1,4 +1,7 @@
 ---
+import "@fontsource-variable/bricolage-grotesque";
+import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/jetbrains-mono";
 import "../styles/global.css";
 
 interface Props {
@@ -15,6 +18,14 @@ const {
   jsonLdExtra,
   noindex = false,
 } = Astro.props;
+const nav = [
+  ["/docs/", "Docs"],
+  ["/benchmarks/", "Benchmarks"],
+  ["/faq/", "FAQ"],
+  ["/changelog/", "Changelog"],
+  ["/contributors/", "Contributors"],
+];
+const path = Astro.url.pathname;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const ogImage = new URL("/og-image.png", Astro.site);
 
@@ -38,6 +49,7 @@ const jsonLd = {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#121212" />
     <meta name="description" content={description} />
     <meta name="robots" content={noindex ? "noindex" : "index, follow"} />
     {!noindex && <link rel="canonical" href={canonical} />}
@@ -58,32 +70,73 @@ const jsonLd = {
     <title>{title}</title>
   </head>
   <body>
+    <a class="skip" href="#content">Skip to content</a>
     <header class="site">
       <div class="wrap">
-        <a class="logo" href="/"><span class="mark"></span>Aither</a>
-        <nav class="main">
-          <a href="/docs/">Docs</a>
-          <a href="/benchmarks/">Benchmarks</a>
-          <a href="/faq/">FAQ</a>
-          <a href="/changelog/">Changelog</a>
-          <a href="/contributors/">Contributors</a>
-          <a href="https://github.com/watashi-00/Aither">GitHub</a>
+        <a class="logo" href="/"><span class="mark" aria-hidden="true"></span>Aither</a>
+        <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav">Menu</button>
+        <nav class="main" id="main-nav" aria-label="Main">
+          {nav.map(([href, label]) => (
+            <a href={href} aria-current={path.startsWith(href) ? "page" : undefined}>{label}</a>
+          ))}
+          <a class="nav-github" href="https://github.com/watashi-00/Aither">GitHub</a>
         </nav>
       </div>
     </header>
-    <main>
+    <main id="content">
       <slot />
     </main>
     <footer class="site">
       <div class="wrap">
-        <span>Aither Runtime is open source.</span>
-        <a href="https://github.com/watashi-00/Aither">Repository</a>
-        <a href="https://www.npmjs.com/package/@aither-runtime/sdk-js">npm</a>
-        <a href="https://central.sonatype.com/artifact/io.github.watashi-00/aither-sdk">Maven Central</a>
-        <a href="https://hub.docker.com/r/watashi00/aither">Docker Hub</a>
-        <a href="https://github.com/watashi-00/Aither/blob/main/SECURITY.md">Security</a>
-        <a href="https://github.com/watashi-00/Aither/blob/main/LICENSE">Apache-2.0</a>
+        <div>
+          <a class="logo" href="/"><span class="mark" aria-hidden="true"></span>Aither</a>
+          <p>Aither Runtime is open source.</p>
+        </div>
+        <nav aria-label="Packages">
+          <a href="https://www.npmjs.com/package/@aither-runtime/sdk-js">npm</a>
+          <a href="https://central.sonatype.com/artifact/io.github.watashi-00/aither-sdk">Maven Central</a>
+          <a href="https://hub.docker.com/r/watashi00/aither">Docker Hub</a>
+        </nav>
+        <nav aria-label="Project">
+          <a href="https://github.com/watashi-00/Aither">Repository</a>
+          <a href="https://github.com/watashi-00/Aither/blob/main/SECURITY.md">Security</a>
+          <a href="https://github.com/watashi-00/Aither/blob/main/LICENSE">Apache-2.0</a>
+        </nav>
       </div>
     </footer>
+    <script>
+      const toggle = document.querySelector(".menu-toggle");
+      const menu = document.getElementById("main-nav");
+      const setOpen = (open: boolean) => {
+        toggle?.setAttribute("aria-expanded", String(open));
+        menu?.classList.toggle("open", open);
+      };
+      toggle?.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"));
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") setOpen(false);
+      });
+
+      // Copy buttons for install lines and every code block.
+      document.querySelectorAll<HTMLElement>("pre[data-copy], .prose pre").forEach((pre) => {
+        const box = document.createElement("div");
+        box.className = "copy-box";
+        pre.before(box);
+        box.append(pre);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "copy";
+        button.textContent = "Copy";
+        button.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(pre.textContent ?? "");
+            button.textContent = "Copied";
+          } catch {
+            button.textContent = "Select and copy";
+          }
+          setTimeout(() => (button.textContent = "Copy"), 1600);
+        });
+        box.append(button);
+      });
+    </script>
   </body>
 </html>

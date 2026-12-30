@@ -18,3 +18,20 @@ export function sortDocs<T extends { id: string }>(docs: T[]): T[] {
     (a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id),
   );
 }
+
+// Sidebar and index grouping. Anything not listed lands in "More".
+const DOCS_GROUPS: [string, string[]][] = [
+  ["Get started", ["quickstart", "java-sdk", "js-sdk", "spring-boot", "spring-ai"]],
+  ["Runtime", ["providers", "context-budget", "sdk-contract", "testing", "observability", "concurrency", "persistence", "retrieval", "extensions"]],
+  ["Operate", ["service", "native-transport", "performance"]],
+  ["Contribute", ["fuzzing", "devkits", "building"]],
+];
+
+export function groupDocs<T extends { id: string }>(docs: T[]) {
+  const sorted = sortDocs(docs);
+  const listed = new Set(DOCS_GROUPS.flatMap(([, ids]) => ids));
+  return [
+    ...DOCS_GROUPS.map(([title, ids]) => ({ title, docs: sorted.filter((d) => ids.includes(d.id)) })),
+    { title: "More", docs: sorted.filter((d) => !listed.has(d.id)) },
+  ].filter((group) => group.docs.length > 0);
+}
