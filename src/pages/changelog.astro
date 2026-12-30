@@ -11,14 +11,22 @@ const releases = data.releases.map((release) => ({
 ---
 
 <Base title="Changelog, Aither Runtime releases" description="Release history of Aither Runtime, the embeddable AI agent runtime for Java and TypeScript.">
-  <div class="wrap" style="padding-top:56px">
-    <h1 style="font-size:36px;letter-spacing:-0.02em;margin:0 0 8px">Changelog</h1>
-    <p style="color:var(--muted);margin:0 0 24px">Generated from GitHub releases at build time.</p>
+  <div class="wrap">
+    <section class="page-head">
+      <h1>Changelog</h1>
+      <p class="lede">Generated from GitHub releases at build time.</p>
+    </section>
     {releases.map((release) => (
       <article class="release">
-        <h3><a href={release.url}>{release.name}</a></h3>
-        <div class="date">{release.date}{release.prerelease ? " · prerelease" : ""}</div>
-        <div class="prose" set:html={release.html} />
+        <header>
+          <h2><a href={release.url}>{release.tag}</a></h2>
+          <time datetime={release.publishedAt}>{release.date}</time>
+          {release.prerelease && <span>Prerelease</span>}
+        </header>
+        <div class="prose">
+          <p class="release-name">{release.name}</p>
+          <Fragment set:html={release.html} />
+        </div>
       </article>
     ))}
   </div>

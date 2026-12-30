@@ -1,7 +1,7 @@
 ---
 import { getCollection, render } from "astro:content";
 import Base from "../../layouts/Base.astro";
-import { sortDocs } from "../../lib/docs";
+import { groupDocs, sortDocs } from "../../lib/docs";
 
 export async function getStaticPaths() {
   const docs = await getCollection("docs");
@@ -9,27 +9,71 @@ export async function getStaticPaths() {
 }
 
 const { doc, docs } = Astro.props;
-const { Content } = await render(doc);
-const nav = sortDocs(docs);
+const { Content, headings } = await render(doc);
+const ordered = sortDocs(docs);
+const index = ordered.findIndex((entry) => entry.id === doc.id);
+const previous = ordered[index - 1];
+const next = ordered[index + 1];
+const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 ---
 
 <Base title={`${doc.data.title}, Aither Runtime documentation`} description={doc.data.description} ogType="article">
   <div class="wrap docs-layout">
-    <nav class="docs-nav" aria-label="Documentation">
-      <a href="/docs/">All documentation</a>
-      {nav.map((entry) => (
-        <a href={`/docs/${entry.id}/`} class={entry.id === doc.id ? "active" : ""}>
-          {entry.data.title}
-        </a>
-      ))}
-    </nav>
+    <details class="docs-side">
+      <summary>All documentation pages</summary>
+      <nav class="docs-nav" aria-label="Documentation">
+        <a href="/docs/">Overview</a>
+        {groupDocs(docs).map((group) => (
+          <div>
+            <p>{group.title}</p>
+            {group.docs.map((entry) => (
+              <a href={`/docs/${entry.id}/`} aria-current={entry.id === doc.id ? "page" : undefined}>{entry.data.title}</a>
+            ))}
+          </div>
+        ))}
+      </nav>
+    </details>
     <article class="prose">
       <h1>{doc.data.title}</h1>
       <Content />
+      <nav class="pager" aria-label="Adjacent pages">
+        {previous && <a href={`/docs/${previous.id}/`}><span>Previous</span>{previous.data.title}</a>}
+        {next && <a class="next" href={`/docs/${next.id}/`}><span>Next</span>{next.data.title}</a>}
+      </nav>
       <p class="source-link">
         Source: <a href={`https://github.com/watashi-00/Aither/blob/main/${doc.data.source}`}>{doc.data.source}</a>
         in the main repository. Edits happen there; this page is generated from it.
       </p>
     </article>
+    {toc.length > 1 && (
+      <nav class="toc" aria-label="On this page">
+        <p>On this page</p>
+        {toc.map((h) => <a href={`#${h.slug}`} class={`depth-${h.depth}`}>{h.text}</a>)}
+      </nav>
+    )}
   </div>
+  <script>
+    // The page list is a disclosure on small screens and always open on wide ones.
+    const side = document.querySelector<HTMLDetailsElement>(".docs-side");
+    const wide = window.matchMedia("(min-width: 901px)");
+    const sync = () => side && (side.open = wide.matches);
+    sync();
+    wide.addEventListener("change", sync);
+
+    const links = new Map(
+      [...document.querySelectorAll<HTMLAnchorElement>(".toc a")].map((a) => [a.hash.slice(1), a]),
+    );
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.find((entry) => entry.isIntersecting);
+        if (!hit) return;
+        links.forEach((a, id) => a.classList.toggle("active", id === hit.target.id));
+      },
+      { rootMargin: "-80px 0px -70% 0px" },
+    );
+    links.forEach((_, id) => {
+      const heading = document.getElementById(id);
+      if (heading) observer.observe(heading);
+    });
+  </script>
 </Base>
